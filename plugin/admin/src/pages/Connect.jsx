@@ -485,11 +485,11 @@ function shot(key, html, alt, extra = {}) {
 }
 
 // A video walkthrough shown in place of written steps. The filename carries a
-// version so a new recording isn't hidden by a cached one. Its poster is a .jpg
+// version so a new recording isn't hidden by a cached one. Its poster is a .webp
 // of the same name in the same folder.
 const connectVideo = (file, label) => {
   const src = `${initial.assetsUrl}videos/connect/${file}`
-  return { src, poster: src.replace(/\.mp4$/, '.jpg'), label }
+  return { src, poster: src.replace(/\.mp4$/, '.webp'), label }
 }
 
 // The final step most clients share: this site's own consent page.
