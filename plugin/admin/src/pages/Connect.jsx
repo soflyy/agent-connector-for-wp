@@ -484,13 +484,15 @@ function shot(key, html, alt, extra = {}) {
   return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl }, ...extra }
 }
 
-// A video walkthrough shown in place of written steps. The filename carries a
-// version so a new recording isn't hidden by a cached one. Its poster is a .webp
-// of the same name in the same folder.
-const connectVideo = (file, label) => {
-  const src = `${initial.assetsUrl}videos/connect/${file}`
-  return { src, poster: src.replace(/\.mp4$/, '.webp'), label }
-}
+// A video walkthrough shown in place of written steps. The videos live on our
+// own site to keep the plugin small; the posters ship with it, so nothing is
+// requested from there until someone presses play.
+const VIDEO_BASE = 'https://wpagentconnector.com/wp-content/uploads/2026/12/'
+const connectVideo = (file, poster, label) => ({
+  src: VIDEO_BASE + file,
+  poster: `${initial.assetsUrl}images/connect/${poster}`,
+  label,
+})
 
 // The final step most clients share: this site's own consent page.
 // The consent step every OAuth walkthrough shares. `before` is anything the
@@ -543,11 +545,11 @@ function buildOAuth(serverName, serverUrl) {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
       hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
-      video: connectVideo('claude-instructions-v1.mp4', 'How to add your site to Claude as a custom connector'),
+      video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
     'chatgpt': [{
       ...namedGuide,
-      video: connectVideo('chatgpt-instructions-v1.mp4', 'How to add your site to ChatGPT as a custom MCP server'),
+      video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }, {
       // The same plugin as the application-password path, but pointing at
       // the site's endpoint: ChatGPT signs in over OAuth when it's installed.
@@ -1094,8 +1096,12 @@ function BlockVideo({ video }) {
   const ref = useRef(null)
   const [started, setStarted] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   function play() {
+    // After an error the element needs a fresh load before it can play.
+    if (failed) ref.current.load()
+    setFailed(false)
     setStarted(true)
     ref.current.play().catch(() => {})
     // The button goes away, so hand keyboard focus to the video.
@@ -1103,33 +1109,44 @@ function BlockVideo({ video }) {
   }
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-gray-900">
-      <video
-        ref={ref}
-        src={video.src}
-        poster={video.poster}
-        aria-label={video.label}
-        tabIndex={started ? 0 : -1}
-        muted
-        playsInline
-        controls={started}
-        preload="metadata"
-        onClick={started ? undefined : play}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        className={`block aspect-video w-full ${started ? '' : 'cursor-pointer'}`}
-      />
-      {!playing && (
-        <button
-          type="button"
-          onClick={play}
-          aria-label={`Play video: ${video.label}`}
-          className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-indigo-600 text-white shadow-2xl transition-colors hover:bg-indigo-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"
-        >
-          {/* Nudged right: a triangle centered by its box looks off to the left. */}
-          <Play className="ml-1 h-9 w-9" fill="currentColor" />
-        </button>
+    <div className="space-y-3">
+      <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-gray-900">
+        <video
+          ref={ref}
+          src={video.src}
+          poster={video.poster}
+          aria-label={video.label}
+          tabIndex={started ? 0 : -1}
+          muted
+          playsInline
+          controls={started}
+          preload="none"
+          onClick={started ? undefined : play}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onError={() => { setPlaying(false); setFailed(true) }}
+          className={`block aspect-video w-full ${started ? '' : 'cursor-pointer'}`}
+        />
+        {!playing && (
+          <button
+            type="button"
+            onClick={play}
+            aria-label={`Play video: ${video.label}`}
+            className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-indigo-600 text-white shadow-2xl transition-colors hover:bg-indigo-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"
+          >
+            {/* Nudged right: a triangle centered by its box looks off to the left. */}
+            <Play className="ml-1 h-9 w-9" fill="currentColor" />
+          </button>
+        )}
+      </div>
+      {failed && (
+        <p className="text-sm text-gray-500" role="alert">
+          The video couldn't load.{' '}
+          <a href={video.src} target="_blank" rel="noopener noreferrer" className="font-medium text-indigo-600 underline">
+            Open it in a new tab
+          </a>
+        </p>
       )}
     </div>
   )
