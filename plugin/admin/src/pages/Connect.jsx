@@ -57,7 +57,7 @@ function isLocalEnvironment() {
 // blocks (see the `|| perAgent.other` / find('other') lookups).
 //
 // ChatGPT covers the ChatGPT desktop app, which now includes Codex: its OAuth
-// steps add a Create MCP App (connected from OpenAI's cloud, hence no `cli`),
+// video adds a custom MCP server (connected from OpenAI's cloud, hence no `cli`),
 // its application-password steps configure Codex's local MCP servers.
 //
 // `mcpb: true` offers a one-click MCP Bundle download (see ../mcpb.js) ahead
@@ -270,15 +270,6 @@ function buildArtifacts(serverName, serverUrl, username, password, siteName) {
 // only. A file named `…@2x.webp` is a retina capture of a small
 // area and is shown at half its pixel size so it stays sharp.
 const STEP_SCREENSHOTS = {
-  'claude-desktop/customize': 'claude-desktop/01-customize@2x.webp',
-  'claude-desktop/connectors': 'claude-desktop/02-connectors@2x.webp',
-  'claude-desktop/add': 'claude-desktop/03-add-custom-connector@2x.webp',
-  'claude-desktop/name-url': 'claude-desktop/04-name-and-url.webp',
-  'claude-desktop/options': 'claude-desktop/05-add.webp',
-  'claude-desktop/connect': 'claude-desktop/06-connect.webp',
-  'claude-desktop/continue': 'claude-desktop/07-continue@2x.webp',
-  'claude-desktop/authorize': 'claude-desktop/08-authorize.webp',
-  'claude-desktop/connected': 'claude-desktop/09-connected.webp',
   'claude-code/authorize': 'claude-code/01-authorize.webp',
   'codex-cli/authorize': 'codex-cli/01-authorize.webp',
   'gemini/spark': 'gemini/01-spark@2x.webp',
@@ -308,10 +299,6 @@ const STEP_SCREENSHOTS = {
   'antigravity/submit': 'antigravity/06-submit@2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/customize': 'chatgpt/01-customize.webp',
-  'chatgpt/create-mcp-app': 'chatgpt/02-create-mcp-app.webp',
-  'chatgpt/form': 'chatgpt/03-form.webp',
-  'chatgpt/continue': 'chatgpt/04-continue.webp',
   'chatgpt/authorize': 'chatgpt/05-authorize.webp',
   'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-sidebar@2x.webp',
   'chatgpt/plugin-customize': 'chatgpt/plugin-02-customize@2x.webp',
@@ -444,7 +431,7 @@ function chatgptPluginSteps() {
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
 // form, running the same stdio proxy as the other password paths. ChatGPT's
-// Create MCP App (the OAuth path) can't send a password, so this is the only
+// custom MCP server form (the OAuth path) can't send a password, so this is the only
 // way there. Built here rather than server-side so it can carry screenshots.
 function chatgptPasswordBlock({ name, serverUrl, username, password }) {
   return {
@@ -475,7 +462,7 @@ function chatgptPasswordBlock({ name, serverUrl, username, password }) {
 // Each prompt names the MCP server, so an agent with several connected knows
 // which site to work on.
 const onServer = (text) => initial.serverName
-  ? `Using the ${initial.serverName} MCP server, ${text[0].toLowerCase()}${text.slice(1)}`
+  ? `Using the ${initial.serverName} mcp, ${text[0].toLowerCase()}${text.slice(1)}`
   : text
 const FIRST_PROMPT_STEP = {
   html: 'Write your first prompt. Try one of these:',
@@ -497,6 +484,14 @@ function shot(key, html, alt, extra = {}) {
   return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl }, ...extra }
 }
 
+// A video walkthrough shown in place of written steps. The filename carries a
+// version so a new recording isn't hidden by a cached one. Its poster is a .jpg
+// of the same name in the same folder.
+const connectVideo = (file, label) => {
+  const src = `${initial.assetsUrl}videos/connect/${file}`
+  return { src, poster: src.replace(/\.mp4$/, '.jpg'), label }
+}
+
 // The final step most clients share: this site's own consent page.
 // The consent step every OAuth walkthrough shares. `before` is anything the
 // agent needs first, e.g. a button that starts the sign-in.
@@ -513,6 +508,9 @@ function buildOAuth(serverName, serverUrl) {
   // and again inside the step that says to paste it (`copy`).
   const guide = { kind: 'url', title: 'MCP Server URL', value: serverUrl }
   const withUrl = { copy: serverUrl }
+  // For the video walkthroughs, which show a placeholder name: the example
+  // prompts refer to the server by this one.
+  const namedGuide = { ...guide, hint: `Name it <code>${serverName}</code> when asked.` }
 
   // `--transport http` is Streamable HTTP. `login` runs the OAuth sign-in up
   // front, so the first tool call just works instead of stopping to
@@ -539,38 +537,22 @@ function buildOAuth(serverName, serverUrl) {
   const json = (value) => JSON.stringify(value, null, 2)
 
   const perAgent = {
-    // The URL comes first, as for ChatGPT, for anyone who'd rather see or
-    // copy it than trust the button.
-    'claude-desktop': [guide, {
+    // The video adds the connector by hand; the button opens the same dialog
+    // with the name and URL already filled in.
+    'claude-desktop': [namedGuide, {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
+      hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
-      steps: [
-        shot('claude-desktop/name-url', `Click <strong>Add to Claude</strong> above. Claude opens <strong>Add custom connector</strong> with the name and MCP Server URL already filled in. Click <strong>Continue</strong>`, 'Name and MCP server URL fields'),
-        shot('claude-desktop/options', 'Keep the detected options (<strong>Sign in now</strong> and <strong>Register automatically</strong>) and click <strong>Add</strong>', 'Authentication options and the Add button'),
-        shot('claude-desktop/connect', 'Click <strong>Connect</strong>', 'Connect button'),
-        shot('claude-desktop/continue', 'Your browser will show a confirmation page. Click <strong>Continue connecting</strong>', 'Finish connecting a connector?'),
-        authorizeStep('claude-desktop'),
-        shot('claude-desktop/connected', 'Back in Claude, check that your site\'s tools are listed under the connector', 'Connected site with tool permissions'),
-      ],
-    }, {
-      ...guide, manual: true,
-      steps: [
-        shot('claude-desktop/customize', 'In Claude, click <strong>Customize</strong> in the sidebar', 'Customize in the Claude sidebar'),
-        shot('claude-desktop/connectors', 'Open the <strong>Connectors</strong> tab', 'Connectors tab'),
-        shot('claude-desktop/add', 'Click <strong>Add</strong>, then <strong>Add custom connector</strong>', 'Add custom connector menu'),
-        shot('claude-desktop/name-url', `Name it <code>${serverName}</code>, paste the MCP Server URL, and click <strong>Continue</strong>`, 'Name and MCP server URL fields', withUrl),
-        shot('claude-desktop/options', 'Keep the detected options (<strong>Sign in now</strong> and <strong>Register automatically</strong>) and click <strong>Add</strong>', 'Authentication options and the Add button'),
-        shot('claude-desktop/connect', 'Click <strong>Connect</strong>', 'Connect button'),
-        shot('claude-desktop/continue', 'Your browser will show a confirmation page. Click <strong>Continue connecting</strong>', 'Finish connecting a connector?'),
-        authorizeStep('claude-desktop'),
-        shot('claude-desktop/connected', 'Back in Claude, check that your site\'s tools are listed under the connector', 'Connected site with tool permissions'),
-      ],
+      video: connectVideo('claude-instructions-v1.mp4', 'How to add your site to Claude as a custom connector'),
     }],
-    // The URL comes first, for anyone who'd rather add the server by hand.
-    'chatgpt': [guide, {
+    'chatgpt': [{
+      ...namedGuide,
+      video: connectVideo('chatgpt-instructions-v1.mp4', 'How to add your site to ChatGPT as a custom MCP server'),
+    }, {
       // The same plugin as the application-password path, but pointing at
       // the site's endpoint: ChatGPT signs in over OAuth when it's installed.
-      kind: 'download', title: 'One-click install',
+      // The video doesn't cover the upload, so this keeps its written steps.
+      kind: 'download', title: 'ChatGPT plugin', manual: 'Or upload a plugin instead',
       hint: 'Download the plugin below and upload it to ChatGPT. It holds no password: you approve access on your site instead.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
@@ -584,15 +566,6 @@ function buildOAuth(serverName, serverUrl) {
       steps: [
         ...chatgptPluginSteps(),
         authorizeStep('chatgpt', 'ChatGPT asks you to sign in to the plugin.'),
-      ],
-    }, {
-      ...guide, manual: true,
-      steps: [
-        shot('chatgpt/customize', 'In ChatGPT, click <strong>Customize</strong> in the sidebar', 'Customize in the ChatGPT sidebar'),
-        shot('chatgpt/create-mcp-app', 'In <strong>Plugins</strong>, click <strong>Add</strong>, then <strong>Create MCP App</strong>', 'Add → Create MCP App'),
-        shot('chatgpt/form', `Name it <code>${serverName}</code>, paste the MCP Server URL, set <strong>Authentication</strong> to <strong>OAuth</strong>, tick <strong>I understand and want to continue</strong>, and click <strong>Create</strong>`, 'Create MCP App form', withUrl),
-        shot('chatgpt/continue', 'Click <strong>Continue to</strong> your site', 'Continue to your site'),
-        authorizeStep('chatgpt'),
       ],
     }],
     'cursor': [{
@@ -1115,6 +1088,53 @@ function StepScreenshot({ screenshot }) {
   )
 }
 
+// A silent screen recording with a large play button over it whenever it isn't
+// playing. The browser's own controls (seek, full screen) appear once started.
+function BlockVideo({ video }) {
+  const ref = useRef(null)
+  const [started, setStarted] = useState(false)
+  const [playing, setPlaying] = useState(false)
+
+  function play() {
+    setStarted(true)
+    ref.current.play().catch(() => {})
+    // The button goes away, so hand keyboard focus to the video.
+    ref.current.focus({ preventScroll: true })
+  }
+
+  return (
+    <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-gray-900">
+      <video
+        ref={ref}
+        src={video.src}
+        poster={video.poster}
+        aria-label={video.label}
+        tabIndex={started ? 0 : -1}
+        muted
+        playsInline
+        controls={started}
+        preload="metadata"
+        onClick={started ? undefined : play}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        className={`block aspect-video w-full ${started ? '' : 'cursor-pointer'}`}
+      />
+      {!playing && (
+        <button
+          type="button"
+          onClick={play}
+          aria-label={`Play video: ${video.label}`}
+          className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-indigo-600 text-white shadow-2xl transition-colors hover:bg-indigo-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"
+        >
+          {/* Nudged right: a triangle centered by its box looks off to the left. */}
+          <Play className="ml-1 h-9 w-9" fill="currentColor" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 function Block({ block }) {
   const titleIcon = block.kind === 'mcpb' || block.kind === 'download'
     ? <Package className="w-4 h-4" />
@@ -1160,6 +1180,13 @@ function Block({ block }) {
         )}
       </div>
 
+      {block.video && (
+        <div className="border-t border-gray-100 px-6 py-5 space-y-4">
+          <p className="text-sm font-medium text-gray-500">How to connect</p>
+          <BlockVideo key={block.video.src} video={block.video} />
+        </div>
+      )}
+
       {block.steps?.length > 0 && (
         <div className="border-t border-gray-100 px-6 py-5 space-y-4">
           <div className="flex items-center justify-between gap-4">
@@ -1204,7 +1231,8 @@ function Block({ block }) {
 
 // Renders an agent's blocks. Blocks marked `manual` (the do-it-yourself
 // fallback to a one-click or copy-paste route) sit behind a collapsed
-// "Or install manually" toggle below the rest.
+// "Or install manually" toggle below the rest; a string `manual` replaces that
+// label.
 // Ends a path (the main blocks, or the manual ones) with FIRST_PROMPT_STEP on
 // its last block, so every agent gets it without listing it.
 function withFirstPrompt(path) {
@@ -1245,7 +1273,7 @@ function BlockList({ blocks }) {
             className="flex items-center gap-2 text-base font-semibold text-gray-500 hover:text-gray-800 transition-colors"
           >
             {showManual ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Or install manually
+            {typeof manual[0].manual === 'string' ? manual[0].manual : 'Or install manually'}
           </button>
           {showManual && manual.map((block, i) => <Block key={i} block={block} />)}
         </div>
