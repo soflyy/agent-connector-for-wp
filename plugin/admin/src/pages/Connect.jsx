@@ -1581,7 +1581,8 @@ function AppPasswordFlow({ selectedAgent, status }) {
     // .mcpb, with ChatGPT's own Add MCP server form as the manual fallback.
     const pluginBlock = {
       kind: 'download', title: 'One-click install',
-      hint: 'Download the plugin below and upload it to ChatGPT. Requires Node.js. This file includes your application password, so keep it private.',
+      needsNode: false,
+      hint: 'Download the plugin below and upload it to ChatGPT. This file includes your application password, so keep it private.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
       steps: chatgptPluginSteps(),
@@ -1602,10 +1603,10 @@ function AppPasswordFlow({ selectedAgent, status }) {
       password: generatedPassword ?? existingPw,
     }), manual: true }]
   }
-  // Every application-password setup runs the npx proxy, so each card says it
-  // needs Node.js unless its own hint already does.
+  // Every application-password setup except the ChatGPT plugin runs the npx
+  // proxy, so each card says it needs Node.js unless its own hint already does.
   blocks = blocks.map((b) => (
-    /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
+    b.needsNode === false || /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
   ))
   blocks = withVideo(blocks, agentMeta.videoUrl)
   if (connection && agentMeta.mcpb) {

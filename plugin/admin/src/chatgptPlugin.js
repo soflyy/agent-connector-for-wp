@@ -1,11 +1,11 @@
 // ─── ChatGPT plugin (.zip) builder ───────────────────────────────────────────
 //
 // Uses Codex's native layout (.codex-plugin/plugin.json + .mcp.json) for both
-// sign-in methods; a root plugin.json would hide large tools. Password ZIPs
-// embed the credential; OAuth ZIPs hold none. Built client-side.
+// sign-in methods, and both connect straight to the site over HTTP. Password
+// ZIPs embed the credential; OAuth ZIPs hold none. Built client-side.
 
 import JSZip from 'jszip'
-import { PROXY_PACKAGE, WEBSITE, buildIcon, saveFile } from './mcpb.js'
+import { WEBSITE, buildIcon, saveFile } from './mcpb.js'
 
 const ICON = './assets/icon.png'
 
@@ -20,6 +20,18 @@ export function pluginFileName(serverName) {
   return `${pluginName(serverName)}-chatgpt-plugin.zip`
 }
 
+// ChatGPT keeps running the installed copy when an uploaded update has the same
+// version, so each download gets a higher one: the time in seconds.
+export function pluginVersion(now = Date.now()) {
+  return `1.0.${Math.floor(now / 1000)}`
+}
+
+// Basic auth value. Encoded as UTF-8 first: btoa() alone throws on usernames
+// outside Latin-1.
+function basicAuth(username, password) {
+  return `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${username}:${password}`)))}`
+}
+
 // The plugin's text files by path. Separate from buildChatgptPlugin() so they
 // can be generated outside a browser (the icon needs a canvas).
 export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, password, prompts = [] }) {
@@ -30,7 +42,7 @@ export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, 
 
   const identity = {
     name: pluginName(serverName),
-    version: '1.0.1',
+    version: pluginVersion(),
     description,
     author: { name: 'Soflyy', url: WEBSITE },
     homepage: WEBSITE,
@@ -46,17 +58,12 @@ export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, 
   }
   const icons = { composerIcon: ICON, logo: ICON }
 
-  const server = password ? {
-    type: 'stdio',
-    command: 'npx',
-    args: ['-y', PROXY_PACKAGE],
-    env: {
-      WP_API_URL: serverUrl,
-      WP_API_USERNAME: username,
-      WP_API_PASSWORD: password,
-      OAUTH_ENABLED: 'false',
-    },
-  } : { type: 'http', url: serverUrl }
+  // ChatGPT reads the headers from `http_headers`; it ignores `headers`.
+  const server = {
+    type: 'http',
+    url: serverUrl,
+    ...(password ? { http_headers: { Authorization: basicAuth(username, password) } } : {}),
+  }
 
   // At most 128 characters.
   const defaultPrompt = prompts[0] ? Array.from(prompts[0]).slice(0, 128).join('') : ''

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatgptPluginFiles } from './chatgptPlugin.js'
+import { chatgptPluginFiles, pluginVersion } from './chatgptPlugin.js'
 
 const site = {
   serverName: 'lume-studio-wp',
@@ -21,21 +21,18 @@ function readPackage(params) {
   return { manifest, server: JSON.parse(files['.mcp.json']).mcpServers[site.serverName] }
 }
 
-test('application-password export uses native packaging and preserves proxy credentials', () => {
+test('application-password export connects directly with a Basic auth header', () => {
   const password = 'test-only "quoted" \\ credential'
-  const { manifest, server } = readPackage({ ...site, password })
-  assert.equal(manifest.interface.defaultPrompt, site.prompts[0])
-  assert.deepEqual(server, {
-    type: 'stdio',
-    command: 'npx',
-    args: ['-y', '@automattic/mcp-wordpress-remote@latest'],
-    env: {
-      WP_API_URL: site.serverUrl,
-      WP_API_USERNAME: site.username,
-      WP_API_PASSWORD: password,
-      OAUTH_ENABLED: 'false',
-    },
-  })
+  for (const username of [site.username, 'josé 日本']) {
+    const { manifest, server } = readPackage({ ...site, username, password })
+    assert.equal(manifest.interface.defaultPrompt, site.prompts[0])
+    const { http_headers: headers, ...rest } = server
+    assert.deepEqual(rest, { type: 'http', url: site.serverUrl })
+    assert.deepEqual(Object.keys(headers), ['Authorization'])
+    const [scheme, value] = headers.Authorization.split(' ')
+    assert.equal(scheme, 'Basic')
+    assert.equal(Buffer.from(value, 'base64').toString('utf8'), `${username}:${password}`)
+  }
 })
 
 test('OAuth export remains native HTTP with no embedded credentials', () => {
@@ -56,4 +53,16 @@ test('native default prompt stays within the host limit for both sign-in methods
 test('missing prompts do not create an invalid native default prompt', () => {
   const { manifest } = readPackage({ ...site, prompts: [] })
   assert.equal(Object.hasOwn(manifest.interface, 'defaultPrompt'), false)
+})
+
+test('each download has a higher version than earlier ones, for both sign-in methods', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+  const patch = (version) => Number(version.match(/^1\.0\.(\d+)$/)[1])
+  assert.ok(patch(pluginVersion()) > 1)
+  for (const password of [undefined, 'test-only']) {
+    const first = readPackage({ ...site, password }).manifest.version
+    t.mock.timers.tick(1000)
+    const second = readPackage({ ...site, password }).manifest.version
+    assert.ok(patch(second) > patch(first))
+  }
 })
