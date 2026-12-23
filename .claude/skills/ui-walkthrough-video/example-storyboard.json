@@ -1,0 +1,25 @@
+{
+  "start": "home",
+  "cursor": [0.29, 0.21],
+  "browser": {
+    "default": {"title": "Plugins | ChatGPT", "url": "chatgpt.com/plugins"},
+    "home": {"title": "ChatGPT", "url": "chatgpt.com"},
+    "authorize": {"title": "Authorize ChatGPT", "url": "mysite.com/wp-json/acfw-auth/v1/authorize"}
+  },
+  "steps": [
+    {"label": "Plugins", "do": "click", "at": [0.125, 0.217], "to": "plugins", "hover": "home-hover"},
+    {"label": "Add", "do": "click", "at": [0.825, 0.092], "to": "menu", "hover": "plugins-hover"},
+    {"label": "Add custom MCP server", "do": "click", "at": [0.775, 0.234], "to": "dialog", "hold": 0.3, "hover": "menu-hover"},
+    {"label": "Name field", "do": "click", "at": [0.43, 0.284], "cursor": "text", "focus": [0.5, 0.43], "zoom": 1.6, "hold": 0.1},
+    {"label": "Type name", "do": "type", "text": "My Site", "region": [0.3195, 0.273, 0.037, 0.023], "to": "name"},
+    {"label": "URL field", "do": "click", "at": [0.43, 0.478], "cursor": "text", "hold": 0.1},
+    {"label": "Paste URL", "do": "type", "paste": true, "text": "https://mysite.com/wp-json/mcp/mcp-adapter-default-server", "region": [0.3212, 0.4668, 0.2646, 0.0223], "to": "url"},
+    {"label": "Scroll the form", "do": "scroll", "region": [0.304, 0.115, 0.386, 0.83], "by": 0.047, "to": "bottom", "focus": [0.5, 0.72], "zoom": 1.6},
+    {"label": "I understand", "do": "click", "at": [0.335, 0.812], "to": "checked"},
+    {"label": "Create as a plugin", "do": "click", "at": [0.631, 0.908], "to": "connect", "hover": "checked-hover"},
+    {"label": "Continue to My Site", "do": "click", "at": [0.51, 0.591], "focus": [0.5, 0.5], "zoom": 1.9, "to": "authorize", "hover": "connect-hover"},
+    {"label": "Authorize", "do": "click", "at": [0.575, 0.633], "focus": [0.5, 0.39], "zoom": 1.6, "to": "done", "hover": "authorize-hover"}
+  ],
+  "end": {"focus": [0.58, 0.29], "zoom": 1.35, "seconds": 1.8},
+  "poster": {"title": ["Connect", "ChatGPT to", "your site"], "icon": "chatgpt-icon.png", "screen": "url", "crop": [0.3035, 0.114, 0.383, 0.72], "cursor": {"shape": "arrow", "at": [0.59, 0.485]}}
+}
