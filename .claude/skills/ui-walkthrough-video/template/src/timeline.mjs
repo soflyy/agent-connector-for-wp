@@ -132,7 +132,7 @@ export const compile = (board, sizes, typing = {}, buttons = {}) => {
       const n = Math.max(10, frames);
       aim(step, []);
       if (keys.at(-1).f === t) t += MOVE;
-      scrolls.push({ f: t, n, region: step.region, by: step.by, from: screen, to: step.to });
+      scrolls.push({ f: t, n, region: step.region, by: step.by, inset: step.inset ?? 0, radius: step.radius ?? 0, from: screen, to: step.to });
       t += n; layers.push({ f: t, screen: step.to, cut: true }); screen = step.to; t += Math.min(hold, 10);
     } else if (step.do === "wait" || step.do === "look") {
       aim(step, []); if (keys.at(-1).f === t && keys.length > 1) t += MOVE;
