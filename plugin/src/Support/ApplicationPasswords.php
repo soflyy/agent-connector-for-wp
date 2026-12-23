@@ -78,7 +78,7 @@ final class ApplicationPasswords {
 	public static function unavailable_message( array $reason ): string {
 		if ( 'transport' === $reason['type'] || 'unsupported' === $reason['type'] ) {
 			return __(
-				"Application passwords require HTTPS and aren't available on this site. On a production environment WordPress only allows them over HTTPS; over plain HTTP they work only when the site's environment type is local (set WP_ENVIRONMENT_TYPE to local in wp-config.php).",
+				"Application passwords need HTTPS on this site. When WP_ENVIRONMENT_TYPE is not set, WordPress treats the site as production and only allows them over HTTPS. Enable HTTPS to generate one. If this is a local development site, you can instead set WP_ENVIRONMENT_TYPE to local in wp-config.php.",
 				'agent-connector-for-wp'
 			);
 		}
