@@ -542,6 +542,7 @@ function buildOAuth(serverName, serverUrl) {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
       hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
+      videoIsAlternative: true,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
     'chatgpt': [{
@@ -1195,7 +1196,11 @@ function Block({ block }) {
       </div>
 
       {block.video && (
-        <div className="border-t border-gray-100 px-6 py-5 space-y-4">
+        <div className="relative border-t border-gray-100 px-6 py-5 space-y-4">
+          {/* The video is an alternative to the button above, not its next step. */}
+          {block.videoIsAlternative && (
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-white px-3 text-sm font-medium text-gray-500">or</span>
+          )}
           <p className="text-sm font-medium text-gray-500">How to connect</p>
           <BlockVideo key={block.video.src} video={block.video} />
         </div>
