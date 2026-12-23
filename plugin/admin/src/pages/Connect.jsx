@@ -1607,6 +1607,11 @@ function AppPasswordFlow({ selectedAgent, status }) {
       password: generatedPassword ?? existingPw,
     }), manual: true }]
   }
+  // Every application-password setup runs the npx proxy, so each card says it
+  // needs Node.js unless its own hint already does.
+  blocks = blocks.map((b) => (
+    /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
+  ))
   blocks = withVideo(blocks, agentMeta.videoUrl)
   if (connection && agentMeta.mcpb) {
     const mcpbBlock = {
@@ -1889,14 +1894,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
           <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
         </div>
       ) : (
-        <div className="space-y-4">
-          {!agentMeta.mcpb && (
-            <p className="text-base text-gray-500">
-              The agent connects through a local <code>npx</code> proxy, so Node.js is required.
-            </p>
-          )}
-          <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
-        </div>
+        <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
       )}
     </div>
   )
