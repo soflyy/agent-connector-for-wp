@@ -454,7 +454,7 @@ const onServer = (text) => initial.serverName
 const FIRST_PROMPT_STEP = {
   html: 'Write your first prompt. Try one of these:',
   prompts: [
-    { title: 'Landing page', Icon: LayoutTemplate, task: 'Build a landing page for my business with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.' },
+    { title: 'Landing page', Icon: LayoutTemplate, task: 'Build a landing page with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.' },
     { title: 'About page', Icon: UserRound, task: 'Create an About page that matches the style of my existing pages. Save it as a draft.' },
     { title: 'Services page', Icon: LayoutGrid, task: 'Add a Services page with a grid of my services, each with a short description and an icon. Save it as a draft.' },
   ].map((p) => ({ ...p, text: onServer(p.task) })),

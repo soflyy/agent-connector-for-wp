@@ -43,10 +43,12 @@ test('OAuth export remains native HTTP with no embedded credentials', () => {
   }
 })
 
-test('native default prompt stays within the host limit for both sign-in methods', () => {
+test('default prompt is never cut: one over the host limit is skipped', () => {
   for (const password of [undefined, 'test-only']) {
-    const { manifest } = readPackage({ ...site, password, prompts: ['x'.repeat(200), 'Second prompt'] })
-    assert.equal(manifest.interface.defaultPrompt, 'x'.repeat(128))
+    const { manifest } = readPackage({ ...site, password, prompts: ['x'.repeat(129), 'y'.repeat(128)] })
+    assert.equal(manifest.interface.defaultPrompt, 'y'.repeat(128))
+    const long = readPackage({ ...site, password, prompts: ['x'.repeat(129)] }).manifest
+    assert.equal(Object.hasOwn(long.interface, 'defaultPrompt'), false)
   }
 })
 

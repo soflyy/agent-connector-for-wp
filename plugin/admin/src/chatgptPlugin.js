@@ -65,8 +65,8 @@ export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, 
     ...(password ? { http_headers: { Authorization: basicAuth(username, password) } } : {}),
   }
 
-  // At most 128 characters.
-  const defaultPrompt = prompts[0] ? Array.from(prompts[0]).slice(0, 128).join('') : ''
+  // ChatGPT allows 128 characters. Use the first prompt that fits, never a cut one.
+  const defaultPrompt = prompts.find((p) => p && Array.from(p).length <= 128)
   return {
     '.codex-plugin/plugin.json': JSON.stringify({
       ...identity,
