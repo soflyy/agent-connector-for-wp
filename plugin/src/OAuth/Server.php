@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace AgentConnectorForWp\OAuth;
 
+use AgentConnectorForWp\Support\Connection;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -172,6 +173,9 @@ final class Server {
 		wp_send_json(
 			array(
 				'resource'                 => $resource,
+				// The display name clients can show before sign-in (RFC 9728 §2);
+				// the same name the Connect screen's install links use.
+				'resource_name'            => Connection::server_name(),
 				'authorization_servers'    => array( home_url() ),
 				'bearer_methods_supported' => array( 'header' ),
 				'scopes_supported'         => self::SCOPES,

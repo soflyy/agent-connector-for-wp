@@ -8,6 +8,7 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
 | --- | --- | --- |
 | `plugin/` | The WordPress plugin (PHP, Composer). Runs the MCP server, plus the built-in Universal Abilities (off by default). | [`plugin/README.md`](plugin/README.md) |
 | `bin/` | Dev scripts (`install.sh` symlinks `plugin/` into a WP install; `build-plugin-zip.sh` builds the GitHub and wordpress.org zips). | — |
+| `.claude/skills/ui-walkthrough-video/` | Claude Code skill that makes the Connect screen's instruction videos from screenshots. Development only, never shipped. | [`SKILL.md`](.claude/skills/ui-walkthrough-video/SKILL.md) |
 
 ## GitHub-only code
 

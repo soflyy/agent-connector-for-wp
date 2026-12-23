@@ -57,7 +57,7 @@ function isLocalEnvironment() {
 // blocks (see the `|| perAgent.other` / find('other') lookups).
 //
 // ChatGPT covers the ChatGPT desktop app, which now includes Codex: its OAuth
-// steps add a Create MCP App (connected from OpenAI's cloud, hence no `cli`),
+// video adds a custom MCP server (connected from OpenAI's cloud, hence no `cli`),
 // its application-password steps configure Codex's local MCP servers.
 //
 // `mcpb: true` offers a one-click MCP Bundle download (see ../mcpb.js) ahead
@@ -271,15 +271,6 @@ function buildArtifacts(serverName, serverUrl, username, password, siteName) {
 // only. A file named `…-2x.webp` is a retina capture of a small
 // area and is shown at half its pixel size so it stays sharp.
 const STEP_SCREENSHOTS = {
-  'claude-desktop/customize': 'claude-desktop/01-customize-2x.webp',
-  'claude-desktop/connectors': 'claude-desktop/02-connectors-2x.webp',
-  'claude-desktop/add': 'claude-desktop/03-add-custom-connector-2x.webp',
-  'claude-desktop/name-url': 'claude-desktop/04-name-and-url.webp',
-  'claude-desktop/options': 'claude-desktop/05-add.webp',
-  'claude-desktop/connect': 'claude-desktop/06-connect.webp',
-  'claude-desktop/continue': 'claude-desktop/07-continue-2x.webp',
-  'claude-desktop/authorize': 'claude-desktop/08-authorize.webp',
-  'claude-desktop/connected': 'claude-desktop/09-connected.webp',
   'claude-code/authorize': 'claude-code/01-authorize.webp',
   'codex-cli/authorize': 'codex-cli/01-authorize.webp',
   'gemini/spark': 'gemini/01-spark-2x.webp',
@@ -309,20 +300,14 @@ const STEP_SCREENSHOTS = {
   'antigravity/submit': 'antigravity/06-submit-2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/customize': 'chatgpt/01-customize.webp',
-  'chatgpt/create-mcp-app': 'chatgpt/02-create-mcp-app.webp',
-  'chatgpt/form': 'chatgpt/03-form.webp',
-  'chatgpt/continue': 'chatgpt/04-continue.webp',
-  'chatgpt/authorize': 'chatgpt/05-authorize.webp',
-  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-sidebar-2x.webp',
-  'chatgpt/plugin-customize': 'chatgpt/plugin-02-customize-2x.webp',
-  'chatgpt/plugin-upload': 'chatgpt/plugin-03-upload-archive-2x.webp',
-  'chatgpt/plugin-add': 'chatgpt/plugin-04-add-plugin-2x.webp',
-  'chatgpt/plugin-install': 'chatgpt/plugin-05-install-2x.webp',
-  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps.webp',
-  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server.webp',
-  'chatgpt/password-command': 'chatgpt/password-03-command.webp',
-  'chatgpt/password-env': 'chatgpt/password-04-env-save.webp',
+  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins-2x.webp',
+  'chatgpt/plugin-upload': 'chatgpt/plugin-02-upload-archive-2x.webp',
+  'chatgpt/plugin-add': 'chatgpt/plugin-03-add-plugin-2x.webp',
+  'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect-2x.webp',
+  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps-2x.webp',
+  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server-2x.webp',
+  'chatgpt/password-command': 'chatgpt/password-03-command-2x.webp',
+  'chatgpt/password-env': 'chatgpt/password-04-env-save-2x.webp',
 }
 
 // Application-password setup as a config file: for each agent, the file it
@@ -431,21 +416,19 @@ function passwordConfigBlock(agentId, { name, serverUrl, username, password }) {
   }
 }
 
-// Installing the downloaded ChatGPT plugin, the same for both sign-in
-// methods (OAuth adds the sign-in after it).
+// Installing the downloaded ChatGPT plugin with an application password.
 function chatgptPluginSteps() {
   return [
-    shot('chatgpt/plugin-sidebar', 'In ChatGPT, click the <strong>Plugins</strong> icon in the sidebar', 'Customize icon in the sidebar'),
-    shot('chatgpt/plugin-customize', 'Click <strong>Plugins</strong>', 'Customize → Plugins'),
+    shot('chatgpt/plugin-sidebar', 'In ChatGPT, click <strong>Plugins</strong> in the sidebar', 'Plugins in the sidebar'),
     shot('chatgpt/plugin-upload', 'Click <strong>Add</strong>, then <strong>Upload plugin archive</strong>', 'Add → Upload plugin archive'),
     shot('chatgpt/plugin-add', 'Drag in the file you downloaded (or use <strong>click to upload</strong>), then click <strong>Add plugin</strong>', 'New Plugin dialog'),
-    shot('chatgpt/plugin-install', 'Click <strong>Install plugin</strong>', 'Install plugin button'),
+    shot('chatgpt/plugin-connect', 'Click <strong>Connect</strong>', 'Connect button on the plugin page'),
   ]
 }
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
 // form, running the same stdio proxy as the other password paths. ChatGPT's
-// Create MCP App (the OAuth path) can't send a password, so this is the only
+// custom MCP server form (the OAuth path) can't send a password, so this is the only
 // way there. Built here rather than server-side so it can carry screenshots.
 function chatgptPasswordBlock({ name, serverUrl, username, password }) {
   return {
@@ -464,7 +447,7 @@ function chatgptPasswordBlock({ name, serverUrl, username, password }) {
     steps: [
       shot('chatgpt/password-settings', 'In the ChatGPT desktop app, open <strong>Settings</strong> → <strong>Plugins</strong> → <strong>MCPs</strong>', 'Settings → Plugins → MCPs'),
       shot('chatgpt/password-add', 'Click <strong>Add</strong>, then <strong>Add MCP server</strong>', 'Add → Add MCP server'),
-      shot('chatgpt/password-command', 'Enter the name, keep <strong>Type</strong> on <strong>STDIO</strong>, and add the command and both arguments from above', 'Name, type, command and arguments'),
+      shot('chatgpt/password-command', 'Enter the name, keep <strong>Type</strong> on <strong>STDIO</strong>, and add the command and both arguments', 'Name, type, command and arguments'),
       shot('chatgpt/password-env', 'Add the three environment variables from above and click <strong>Save</strong>', 'Environment variables and Save'),
     ],
   }
@@ -476,16 +459,19 @@ function chatgptPasswordBlock({ name, serverUrl, username, password }) {
 // Each prompt names the MCP server, so an agent with several connected knows
 // which site to work on.
 const onServer = (text) => initial.serverName
-  ? `Using the ${initial.serverName} MCP server, ${text[0].toLowerCase()}${text.slice(1)}`
+  ? `Using the ${initial.serverName} mcp, ${text[0].toLowerCase()}${text.slice(1)}`
   : text
 const FIRST_PROMPT_STEP = {
   html: 'Write your first prompt. Try one of these:',
   prompts: [
-    { title: 'Landing page', Icon: LayoutTemplate, text: onServer('Build a landing page for my business with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.') },
-    { title: 'About page', Icon: UserRound, text: onServer('Create an About page that matches the style of my existing pages. Save it as a draft.') },
-    { title: 'Services page', Icon: LayoutGrid, text: onServer('Add a Services page with a grid of my services, each with a short description and an icon. Save it as a draft.') },
-  ],
+    { title: 'Landing page', Icon: LayoutTemplate, task: 'Build a landing page for my business with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.' },
+    { title: 'About page', Icon: UserRound, task: 'Create an About page that matches the style of my existing pages. Save it as a draft.' },
+    { title: 'Services page', Icon: LayoutGrid, task: 'Add a Services page with a grid of my services, each with a short description and an icon. Save it as a draft.' },
+  ].map((p) => ({ ...p, text: onServer(p.task) })),
 }
+// The ChatGPT plugin's own sample prompts: ChatGPT already tags the plugin in
+// front of each one, so these leave the server name out.
+const PLUGIN_PROMPTS = FIRST_PROMPT_STEP.prompts.map((p) => p.task)
 
 // A step with a screenshot under it; `extra` adds step fields such as `copy`.
 // Screenshots of this plugin's own consent page are drawn inside a browser
@@ -500,6 +486,16 @@ function shot(key, html, alt, extra = {}) {
 
 // Escape text for the step strings, which are rendered as HTML.
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+// A video walkthrough shown in place of written steps. The videos live on our
+// own site to keep the plugin small; the posters ship with it, so nothing is
+// requested from there until someone presses play.
+const VIDEO_BASE = 'https://wpagentconnector.com/wp-content/uploads/2026/12/'
+const connectVideo = (file, poster, label) => ({
+  src: VIDEO_BASE + file,
+  poster: `${initial.assetsUrl}images/connect/${poster}`,
+  label,
+})
 
 // The final step most clients share: this site's own consent page.
 // The consent step every OAuth walkthrough shares. `before` is anything the
@@ -546,39 +542,21 @@ function buildOAuth(serverName, serverUrl) {
   const json = (value) => JSON.stringify(value, null, 2)
 
   const perAgent = {
-    // The URL comes first, as for ChatGPT, for anyone who'd rather see or
-    // copy it than trust the button.
+    // The video adds the connector by hand; the button opens the same dialog
+    // with the name and URL already filled in.
     'claude-desktop': [guide, {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
+      hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
-      steps: [
-        shot('claude-desktop/name-url', `Click <strong>Add to Claude</strong> above. Claude opens <strong>Add custom connector</strong> with the name and MCP Server URL already filled in. Click <strong>Continue</strong>`, 'Name and MCP server URL fields'),
-        shot('claude-desktop/options', 'Keep the detected options (<strong>Sign in now</strong> and <strong>Register automatically</strong>) and click <strong>Add</strong>', 'Authentication options and the Add button'),
-        shot('claude-desktop/connect', 'Click <strong>Connect</strong>', 'Connect button'),
-        shot('claude-desktop/continue', 'Your browser will show a confirmation page. Click <strong>Continue connecting</strong>', 'Finish connecting a connector?'),
-        authorizeStep('claude-desktop'),
-        shot('claude-desktop/connected', 'Back in Claude, check that your site\'s tools are listed under the connector', 'Connected site with tool permissions'),
-      ],
-    }, {
-      ...guide, manual: true,
-      steps: [
-        shot('claude-desktop/customize', 'In Claude, click <strong>Customize</strong> in the sidebar', 'Customize in the Claude sidebar'),
-        shot('claude-desktop/connectors', 'Open the <strong>Connectors</strong> tab', 'Connectors tab'),
-        shot('claude-desktop/add', 'Click <strong>Add</strong>, then <strong>Add custom connector</strong>', 'Add custom connector menu'),
-        shot('claude-desktop/name-url', `Name it <code>${serverNameHtml}</code>, paste the MCP Server URL, and click <strong>Continue</strong>`, 'Name and MCP server URL fields', withUrl),
-        shot('claude-desktop/options', 'Keep the detected options (<strong>Sign in now</strong> and <strong>Register automatically</strong>) and click <strong>Add</strong>', 'Authentication options and the Add button'),
-        shot('claude-desktop/connect', 'Click <strong>Connect</strong>', 'Connect button'),
-        shot('claude-desktop/continue', 'Your browser will show a confirmation page. Click <strong>Continue connecting</strong>', 'Finish connecting a connector?'),
-        authorizeStep('claude-desktop'),
-        shot('claude-desktop/connected', 'Back in Claude, check that your site\'s tools are listed under the connector', 'Connected site with tool permissions'),
-      ],
+      videoIsAlternative: true,
+      video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
-    // The URL comes first, for anyone who'd rather add the server by hand.
+    // The same plugin as the application-password path, but pointing at the
+    // site's endpoint: ChatGPT signs in over OAuth when it's installed. The
+    // video adds the server by hand instead.
     'chatgpt': [guide, {
-      // The same plugin as the application-password path, but pointing at
-      // the site's endpoint: ChatGPT signs in over OAuth when it's installed.
       kind: 'download', title: 'One-click install',
-      hint: 'Download the plugin below and upload it to ChatGPT. It holds no password: you approve access on your site instead.',
+      hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
       value: {
@@ -586,21 +564,10 @@ function buildOAuth(serverName, serverUrl) {
         serverUrl,
         siteName: initial.siteName,
         siteIcon: initial.siteIcon,
-        prompts: FIRST_PROMPT_STEP.prompts.map((p) => p.text),
+        prompts: PLUGIN_PROMPTS,
       },
-      steps: [
-        ...chatgptPluginSteps(),
-        authorizeStep('chatgpt', 'ChatGPT asks you to sign in to the plugin.'),
-      ],
-    }, {
-      ...guide, manual: true,
-      steps: [
-        shot('chatgpt/customize', 'In ChatGPT, click <strong>Customize</strong> in the sidebar', 'Customize in the ChatGPT sidebar'),
-        shot('chatgpt/create-mcp-app', 'In <strong>Plugins</strong>, click <strong>Add</strong>, then <strong>Create MCP App</strong>', 'Add → Create MCP App'),
-        shot('chatgpt/form', `Name it <code>${serverNameHtml}</code>, paste the MCP Server URL, set <strong>Authentication</strong> to <strong>OAuth</strong>, tick <strong>I understand and want to continue</strong>, and click <strong>Create</strong>`, 'Create MCP App form', withUrl),
-        shot('chatgpt/continue', 'Click <strong>Continue to</strong> your site', 'Continue to your site'),
-        authorizeStep('chatgpt'),
-      ],
+      videoIsAlternative: true,
+      video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Cursor',
@@ -1122,6 +1089,68 @@ function StepScreenshot({ screenshot }) {
   )
 }
 
+// A silent screen recording with a large play button over it whenever it isn't
+// playing. The browser's own controls (seek, full screen) appear once started.
+function BlockVideo({ video }) {
+  const ref = useRef(null)
+  const [started, setStarted] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  function play() {
+    // After an error the element needs a fresh load before it can play.
+    if (failed) ref.current.load()
+    setFailed(false)
+    setStarted(true)
+    ref.current.play().catch(() => {})
+    // The button goes away, so hand keyboard focus to the video.
+    ref.current.focus({ preventScroll: true })
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-gray-900">
+        <video
+          ref={ref}
+          src={video.src}
+          poster={video.poster}
+          aria-label={video.label}
+          tabIndex={started ? 0 : -1}
+          muted
+          playsInline
+          controls={started}
+          preload="none"
+          onClick={started ? undefined : play}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
+          onError={() => { setPlaying(false); setFailed(true) }}
+          className={`block aspect-video w-full ${started ? '' : 'cursor-pointer'}`}
+        />
+        {!playing && (
+          <button
+            type="button"
+            onClick={play}
+            aria-label={`Play video: ${video.label}`}
+            className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-indigo-600 text-white shadow-2xl transition-colors hover:bg-indigo-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-300"
+          >
+            {/* Nudged right: a triangle centered by its box looks off to the left. */}
+            <Play className="ml-1 h-9 w-9" fill="currentColor" />
+          </button>
+        )}
+      </div>
+      {failed && (
+        <p className="text-sm text-gray-500" role="alert">
+          The video couldn't load.{' '}
+          <a href={video.src} target="_blank" rel="noopener noreferrer" className="font-medium text-indigo-600 underline">
+            Open it in a new tab
+          </a>
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Block({ block }) {
   const titleIcon = block.kind === 'mcpb' || block.kind === 'download'
     ? <Package className="w-4 h-4" />
@@ -1166,6 +1195,17 @@ function Block({ block }) {
           <CodeContent block={block} />
         )}
       </div>
+
+      {block.video && (
+        <div className="relative border-t border-gray-100 px-6 py-5 space-y-4">
+          {/* The video is an alternative to the button above, not its next step. */}
+          {block.videoIsAlternative && (
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-white px-3 text-sm font-medium text-gray-500">or</span>
+          )}
+          <p className="text-sm font-medium text-gray-500">How to connect</p>
+          <BlockVideo key={block.video.src} video={block.video} />
+        </div>
+      )}
 
       {block.steps?.length > 0 && (
         <div className="border-t border-gray-100 px-6 py-5 space-y-4">
@@ -1565,7 +1605,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
         siteIcon: initial.siteIcon,
         username: connection.username ?? initial.username,
         password: generatedPassword ?? existingPw,
-        prompts: FIRST_PROMPT_STEP.prompts.map((p) => p.text),
+        prompts: PLUGIN_PROMPTS,
       },
     }
     blocks = [pluginBlock, { ...chatgptPasswordBlock({
@@ -1575,6 +1615,11 @@ function AppPasswordFlow({ selectedAgent, status }) {
       password: generatedPassword ?? existingPw,
     }), manual: true }]
   }
+  // Every application-password setup runs the npx proxy, so each card says it
+  // needs Node.js unless its own hint already does.
+  blocks = blocks.map((b) => (
+    /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
+  ))
   blocks = withVideo(blocks, agentMeta.videoUrl)
   if (connection && agentMeta.mcpb) {
     const mcpbBlock = {
@@ -1795,11 +1840,6 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   const oauthBlocked = needsHttps || !status.oauthTransportAllowed
   const oauthCaveat = oauthBlocked || localCaveat
 
-  // The site's address as the user would type it (scheme + host + port), for
-  // the local-site warning.
-  let siteOrigin = initial.serverUrl
-  try { siteOrigin = new URL(initial.serverUrl).origin } catch {}
-
   // An agent the OAuth flow can't serve (the .mcpb entry) goes straight to
   // the application password, with no method picker.
   const passwordOnly = !!agentMeta.passwordOnly
@@ -1837,10 +1877,11 @@ function GenerateStep({ selectedAgent, status, onBack }) {
             <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
               <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
               <span>
-                <code>{siteOrigin}</code> is a local or private address, so {agentMeta.label} can't
-                reach it from the internet to finish signing in. To use OAuth, expose the site with a
-                tunnel such as ngrok or Cloudflare Tunnel, or connect a staging site instead.
-                {canUsePassword && ' Otherwise, use an application password.'}
+                This looks like a site on your own computer or network. OAuth only works when{' '}
+                {agentMeta.label} can open your site online.{' '}
+                {canUsePassword
+                  ? 'Choose Application Password above, or connect your live site.'
+                  : 'Connect your live site instead.'}
               </span>
             </div>
           )}
@@ -1861,14 +1902,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
           <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
         </div>
       ) : (
-        <div className="space-y-4">
-          {!agentMeta.mcpb && (
-            <p className="text-base text-gray-500">
-              The agent connects through a local <code>npx</code> proxy, so Node.js is required.
-            </p>
-          )}
-          <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
-        </div>
+        <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
       )}
     </div>
   )
