@@ -1444,7 +1444,7 @@ function GeneratedPasswordNotice({ password }) {
       <div className="flex items-center gap-2.5 px-4 py-3">
         <Check className="w-4 h-4 text-green-600 flex-shrink-0" />
         <span className="font-medium text-green-800">App password created</span>
-        <span className="text-green-600 hidden sm:inline">Store it somewhere safe; it won't be shown again.</span>
+        <span className="text-green-600 hidden sm:inline">Copy it now. You won't be able to see it again.</span>
         <button
           onClick={() => setOpen((o) => !o)}
           className="ml-auto flex items-center gap-1.5 text-green-700 hover:text-green-900 font-medium transition-colors"
