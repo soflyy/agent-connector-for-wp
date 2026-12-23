@@ -510,9 +510,6 @@ function buildOAuth(serverName, serverUrl) {
   // and again inside the step that says to paste it (`copy`).
   const guide = { kind: 'url', title: 'MCP Server URL', value: serverUrl }
   const withUrl = { copy: serverUrl }
-  // For the video walkthroughs, which show a placeholder name: the example
-  // prompts refer to the server by this one.
-  const namedGuide = { ...guide, hint: `Name it <code>${serverName}</code> when asked.` }
 
   // `--transport http` is Streamable HTTP. `login` runs the OAuth sign-in up
   // front, so the first tool call just works instead of stopping to
@@ -541,14 +538,14 @@ function buildOAuth(serverName, serverUrl) {
   const perAgent = {
     // The video adds the connector by hand; the button opens the same dialog
     // with the name and URL already filled in.
-    'claude-desktop': [namedGuide, {
+    'claude-desktop': [guide, {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
       hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
     'chatgpt': [{
-      ...namedGuide,
+      ...guide,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }, {
       // The same plugin as the application-password path, but pointing at
