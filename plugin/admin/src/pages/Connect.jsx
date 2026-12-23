@@ -299,15 +299,14 @@ const STEP_SCREENSHOTS = {
   'antigravity/submit': 'antigravity/06-submit@2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-sidebar@2x.webp',
-  'chatgpt/plugin-customize': 'chatgpt/plugin-02-customize@2x.webp',
-  'chatgpt/plugin-upload': 'chatgpt/plugin-03-upload-archive@2x.webp',
-  'chatgpt/plugin-add': 'chatgpt/plugin-04-add-plugin@2x.webp',
-  'chatgpt/plugin-install': 'chatgpt/plugin-05-install@2x.webp',
-  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps.webp',
-  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server.webp',
-  'chatgpt/password-command': 'chatgpt/password-03-command.webp',
-  'chatgpt/password-env': 'chatgpt/password-04-env-save.webp',
+  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins@2x.webp',
+  'chatgpt/plugin-upload': 'chatgpt/plugin-02-upload-archive@2x.webp',
+  'chatgpt/plugin-add': 'chatgpt/plugin-03-add-plugin@2x.webp',
+  'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect@2x.webp',
+  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps@2x.webp',
+  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server@2x.webp',
+  'chatgpt/password-command': 'chatgpt/password-03-command@2x.webp',
+  'chatgpt/password-env': 'chatgpt/password-04-env-save@2x.webp',
 }
 
 // Application-password setup as a config file: for each agent, the file it
@@ -419,11 +418,10 @@ function passwordConfigBlock(agentId, { name, serverUrl, username, password }) {
 // Installing the downloaded ChatGPT plugin with an application password.
 function chatgptPluginSteps() {
   return [
-    shot('chatgpt/plugin-sidebar', 'In ChatGPT, click the <strong>Plugins</strong> icon in the sidebar', 'Customize icon in the sidebar'),
-    shot('chatgpt/plugin-customize', 'Click <strong>Plugins</strong>', 'Customize → Plugins'),
+    shot('chatgpt/plugin-sidebar', 'In ChatGPT, click <strong>Plugins</strong> in the sidebar', 'Plugins in the sidebar'),
     shot('chatgpt/plugin-upload', 'Click <strong>Add</strong>, then <strong>Upload plugin archive</strong>', 'Add → Upload plugin archive'),
     shot('chatgpt/plugin-add', 'Drag in the file you downloaded (or use <strong>click to upload</strong>), then click <strong>Add plugin</strong>', 'New Plugin dialog'),
-    shot('chatgpt/plugin-install', 'Click <strong>Install plugin</strong>', 'Install plugin button'),
+    shot('chatgpt/plugin-connect', 'Click <strong>Connect</strong>', 'Connect button on the plugin page'),
   ]
 }
 
@@ -448,7 +446,7 @@ function chatgptPasswordBlock({ name, serverUrl, username, password }) {
     steps: [
       shot('chatgpt/password-settings', 'In the ChatGPT desktop app, open <strong>Settings</strong> → <strong>Plugins</strong> → <strong>MCPs</strong>', 'Settings → Plugins → MCPs'),
       shot('chatgpt/password-add', 'Click <strong>Add</strong>, then <strong>Add MCP server</strong>', 'Add → Add MCP server'),
-      shot('chatgpt/password-command', 'Enter the name, keep <strong>Type</strong> on <strong>STDIO</strong>, and add the command and both arguments from above', 'Name, type, command and arguments'),
+      shot('chatgpt/password-command', 'Enter the name, keep <strong>Type</strong> on <strong>STDIO</strong>, and add the command and both arguments', 'Name, type, command and arguments'),
       shot('chatgpt/password-env', 'Add the three environment variables from above and click <strong>Save</strong>', 'Environment variables and Save'),
     ],
   }
@@ -465,11 +463,14 @@ const onServer = (text) => initial.serverName
 const FIRST_PROMPT_STEP = {
   html: 'Write your first prompt. Try one of these:',
   prompts: [
-    { title: 'Landing page', Icon: LayoutTemplate, text: onServer('Build a landing page for my business with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.') },
-    { title: 'About page', Icon: UserRound, text: onServer('Create an About page that matches the style of my existing pages. Save it as a draft.') },
-    { title: 'Services page', Icon: LayoutGrid, text: onServer('Add a Services page with a grid of my services, each with a short description and an icon. Save it as a draft.') },
-  ],
+    { title: 'Landing page', Icon: LayoutTemplate, task: 'Build a landing page for my business with a hero, three feature sections, testimonials, and a contact call to action. Save it as a draft.' },
+    { title: 'About page', Icon: UserRound, task: 'Create an About page that matches the style of my existing pages. Save it as a draft.' },
+    { title: 'Services page', Icon: LayoutGrid, task: 'Add a Services page with a grid of my services, each with a short description and an icon. Save it as a draft.' },
+  ].map((p) => ({ ...p, text: onServer(p.task) })),
 }
+// The ChatGPT plugin's own sample prompts: ChatGPT already tags the plugin in
+// front of each one, so these leave the server name out.
+const PLUGIN_PROMPTS = FIRST_PROMPT_STEP.prompts.map((p) => p.task)
 
 // A step with a screenshot under it; `extra` adds step fields such as `copy`.
 // Screenshots of this plugin's own consent page are drawn inside a browser
@@ -556,7 +557,7 @@ function buildOAuth(serverName, serverUrl) {
         serverUrl,
         siteName: initial.siteName,
         siteIcon: initial.siteIcon,
-        prompts: FIRST_PROMPT_STEP.prompts.map((p) => p.text),
+        prompts: PLUGIN_PROMPTS,
       },
       videoIsAlternative: true,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
@@ -1597,7 +1598,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
         siteIcon: initial.siteIcon,
         username: connection.username ?? initial.username,
         password: generatedPassword ?? existingPw,
-        prompts: FIRST_PROMPT_STEP.prompts.map((p) => p.text),
+        prompts: PLUGIN_PROMPTS,
       },
     }
     blocks = [pluginBlock, { ...chatgptPasswordBlock({
