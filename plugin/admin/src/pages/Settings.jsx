@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { RefreshCw, AlertTriangle, ShieldAlert, Shield, Bug, Package, CheckCircle2, Download } from 'lucide-react'
 import { api, normalizeStatus } from '../api'
 import Connections from './Connections'
@@ -16,9 +16,10 @@ function getTab() {
     : 'general'
 }
 
-function Toggle({ checked, onChange, disabled }) {
+function Toggle({ checked, onChange, disabled, buttonRef }) {
   return (
     <button
+      ref={buttonRef}
       role="switch"
       aria-checked={checked}
       disabled={disabled}
@@ -50,9 +51,12 @@ function Section({ title, icon: Icon, children }) {
   )
 }
 
-function Row({ label, description, control, danger }) {
+function Row({ label, description, control, danger, flash, onFlashEnd }) {
   return (
-    <div className={`px-6 py-5 flex items-start justify-between gap-6 ${danger ? 'bg-red-50' : ''}`}>
+    <div
+      className={`px-6 py-5 flex items-start justify-between gap-6 ${danger ? 'bg-red-50' : ''} ${flash ? 'animate-flash' : ''}`}
+      onAnimationEnd={onFlashEnd}
+    >
       <div className="flex-1 min-w-0">
         <div className={`text-base font-medium ${danger ? 'text-red-800' : 'text-gray-800'}`}>{label}</div>
         {description && (
@@ -137,6 +141,17 @@ export default function Settings({ status, onStatusChange }) {
     const onHashChange = () => setTab(getTab())
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  // #/settings/debug (linked from the Log screen) lands on the Debug toggle,
+  // which sits below the fold. The focus ring and a brief flash of the row make
+  // it stand out.
+  const debugToggle = useRef(null)
+  const [flashDebug, setFlashDebug] = useState(() => window.location.hash === '#/settings/debug')
+  useEffect(() => {
+    if (!flashDebug) return
+    debugToggle.current?.scrollIntoView({ block: 'center' })
+    debugToggle.current?.focus({ preventScroll: true })
   }, [])
 
   const [form, setForm] = useState({
@@ -435,9 +450,15 @@ export default function Settings({ status, onStatusChange }) {
         <Section title="Debug" icon={Bug}>
           <Row
             label="Log MCP events"
+            flash={flashDebug}
+            onFlashEnd={() => setFlashDebug(false)}
             description="Records every MCP request — including raw JSON-RPC bodies — in the database. Bodies can contain sensitive data. Leave off unless debugging."
             control={
-              <Toggle checked={form.mcpDebug} onChange={(v) => setAndSave('mcpDebug', v)} />
+              <Toggle
+                buttonRef={debugToggle}
+                checked={form.mcpDebug}
+                onChange={(v) => setAndSave('mcpDebug', v)}
+              />
             }
           />
         </Section>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Play, X } from 'lucide-react'
 import Header from './components/Header'
 import Connect from './pages/Connect'
@@ -48,9 +48,16 @@ export default function App() {
   const [status, setStatus] = useState(initial)
   const [showBanner, setShowBanner] = useState(initial.showGsBanner)
 
+  // The hash is the source of truth, so in-page links that only set it (and the
+  // browser's back/forward buttons) switch pages too.
+  useEffect(() => {
+    const onHashChange = () => setPage(getPage())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
   function navigate(p) {
     window.location.hash = `/${p}`
-    setPage(p)
   }
 
   function dismissBanner() {

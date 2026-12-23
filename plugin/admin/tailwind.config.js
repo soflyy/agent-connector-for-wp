@@ -15,11 +15,17 @@ export default {
           from: { transform: 'rotate(0deg)' },
           to: { transform: 'rotate(360deg)' },
         },
+        // Two pulses that draw the eye to a row we just scrolled to.
+        'acfw-flash': {
+          '0%, 50%, 100%': { backgroundColor: 'transparent' },
+          '20%, 70%': { backgroundColor: '#e0e7ff' },
+        },
       },
       // Repoints the stock `animate-spin` utility at the namespaced keyframes,
       // so every existing spinner is covered without touching the components.
       animation: {
         spin: 'acfw-spin 1s linear infinite',
+        flash: 'acfw-flash 1.6s ease-in-out',
       },
       fontFamily: {
         sans: [
