@@ -21,9 +21,9 @@ defined( 'ABSPATH' ) || exit;
  * Hooks `rest_authentication_errors` (priority 5) for routes under the MCP
  * adapter's `/mcp/` namespace only. When no Authorization header is present
  * it defers to other auth (Application Passwords via the proxy keeps working
- * unchanged) or returns a 401 whose WWW-Authenticate header points at the
- * .well-known discovery document — that 401 is how MCP clients bootstrap the
- * OAuth flow.
+ * unchanged) or returns a 401. Every 401 sent here carries a WWW-Authenticate
+ * header pointing at the .well-known discovery document: that is how MCP
+ * clients start the OAuth flow, and restart it once a token stops working.
  *
  * Note: this layer only authenticates. Authorization stays with
  * {@see \AgentConnectorForWp\Support\Governance}, which forces the
@@ -101,13 +101,7 @@ final class Interceptor {
 		// No Authorization header — 401 whose WWW-Authenticate header
 		// advertises the OAuth discovery document (MCP flow bootstrap).
 		if ( '' === $auth_header ) {
-			Server::send_cors_headers();
-			header(
-				sprintf(
-					'WWW-Authenticate: Bearer resource_metadata="%s"',
-					esc_url( home_url( '/.well-known/oauth-protected-resource' ) )
-				)
-			);
+			self::send_auth_challenge();
 			return new WP_Error(
 				'rest_not_logged_in',
 				'Authentication required. Use OAuth 2.1 Bearer token.',
@@ -116,6 +110,7 @@ final class Interceptor {
 		}
 
 		if ( 0 !== strpos( $auth_header, 'Bearer ' ) ) {
+			self::send_auth_challenge();
 			return new WP_Error(
 				'rest_invalid_auth',
 				'Authorization header must use Bearer scheme, or a valid Application Password with Basic scheme.',
@@ -126,7 +121,11 @@ final class Interceptor {
 		$token     = substr( $auth_header, 7 );
 		$token_row = Db::get_token_by_access_hash( Db::hash_token( $token ) );
 
+		// Expired, revoked or unknown token. The challenge is what tells the
+		// client to refresh or sign in again; error="invalid_token" is the
+		// RFC 6750 §3.1 code for exactly this case.
 		if ( null === $token_row ) {
+			self::send_auth_challenge( 'invalid_token', 'Invalid or expired access token.' );
 			return new WP_Error(
 				'rest_invalid_token',
 				'Invalid or expired access token.',
@@ -154,6 +153,28 @@ final class Interceptor {
 		Server::send_cors_headers();
 
 		return true;
+	}
+
+	/**
+	 * Send the headers that go with a 401: CORS, plus the WWW-Authenticate
+	 * challenge advertising the OAuth discovery document (RFC 9728 §5.1).
+	 *
+	 * @param string $error       RFC 6750 §3.1 error code. Leave empty when the
+	 *                            request carried no Bearer token to reject.
+	 * @param string $description Human-readable reason, without double quotes.
+	 */
+	private static function send_auth_challenge( string $error = '', string $description = '' ): void {
+		$challenge = sprintf(
+			'Bearer resource_metadata="%s"',
+			esc_url( home_url( '/.well-known/oauth-protected-resource' ) )
+		);
+
+		if ( '' !== $error ) {
+			$challenge .= sprintf( ', error="%s", error_description="%s"', $error, $description );
+		}
+
+		Server::send_cors_headers();
+		header( 'WWW-Authenticate: ' . $challenge );
 	}
 
 	/**
