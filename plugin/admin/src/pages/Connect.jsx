@@ -1626,11 +1626,12 @@ function AppPasswordFlow({ selectedAgent, status }) {
                         environment type. Check your security plugins for an "Application Passwords" or "REST API"
                         restriction and disable it for this site.</>
                 )
-                : <>Application passwords require HTTPS and aren't available on this site. On a
-                    production environment WordPress only allows them over HTTPS; over plain HTTP they
-                    work only when the site's environment type is <code className="font-mono">local</code>{' '}
-                    (set <code className="font-mono">WP_ENVIRONMENT_TYPE</code> to{' '}
-                    <code className="font-mono">local</code> in <code className="font-mono">wp-config.php</code>).
+                : <>Application passwords need HTTPS on this site. When{' '}
+                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> is not set, WordPress treats the
+                    site as production and only allows them over HTTPS. Enable HTTPS to generate one. If this
+                    is a local development site, you can instead set{' '}
+                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> to{' '}
+                    <code className="font-mono">local</code> in <code className="font-mono">wp-config.php</code>.
                   </>
               }
             </span>
@@ -1730,15 +1731,15 @@ const AUTH_METHODS = [
   },
 ]
 
-// `recommendPassword` is set when OAuth may not work here, so the application
-// password carries the Recommended badge instead. Why OAuth may not work is
-// explained by the warning shown inside the OAuth tab, not on the picker.
-function MethodPicker({ method, onSelect, recommendPassword }) {
+// `recommended` is the id of the method to badge, or null when neither can
+// work here. Why OAuth may not work is explained by the warning shown inside
+// the OAuth tab, not on the picker.
+function MethodPicker({ method, onSelect, recommended }) {
   return (
     <div className="grid sm:grid-cols-2 gap-4">
       {AUTH_METHODS.map(({ id, label, Icon, description }) => {
         const isSelected = method === id
-        const isRecommended = recommendPassword ? id === 'password' : id === 'oauth'
+        const isRecommended = id === recommended
         return (
           <button
             key={id}
@@ -1781,7 +1782,11 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // Some agents' OAuth connectors only accept https:// URLs, so on an http://
   // site OAuth can't work there at all.
   const needsHttps = !!agentMeta.httpsOnly && /^http:\/\//i.test(initial.serverUrl)
-  const oauthCaveat = needsHttps || localCaveat
+
+  // On a non-local site without HTTPS the plugin keeps its OAuth endpoints
+  // offline, whichever agent is connecting.
+  const oauthBlocked = needsHttps || !status.oauthTransportAllowed
+  const oauthCaveat = oauthBlocked || localCaveat
 
   // The site's address as the user would type it (scheme + host + port), for
   // the local-site warning.
@@ -1792,7 +1797,12 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // the application password, with no method picker.
   const passwordOnly = !!agentMeta.passwordOnly
   const oauthOnly = !!agentMeta.oauthOnly
-  const [method, setMethod] = useState(oauthOnly ? 'oauth' : passwordOnly || oauthCaveat ? 'password' : 'oauth')
+
+  // Only point people at the application password when it would work: over
+  // plain HTTP WordPress usually blocks it too, and HTTPS is the only way out.
+  const canUsePassword = !oauthOnly && status.pwAvailable
+  const recommended = !oauthCaveat ? 'oauth' : canUsePassword ? 'password' : null
+  const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
 
@@ -1810,7 +1820,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
       {!passwordOnly && !oauthOnly && (
         <div className="space-y-4">
           <h2 className="text-xl font-bold text-gray-900">How do you want to authenticate?</h2>
-          <MethodPicker method={method} onSelect={setMethod} recommendPassword={oauthCaveat} />
+          <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />
         </div>
       )}
 
@@ -1822,17 +1832,22 @@ function GenerateStep({ selectedAgent, status, onBack }) {
               <span>
                 <code>{siteOrigin}</code> is a local or private address, so {agentMeta.label} can't
                 reach it from the internet to finish signing in. To use OAuth, expose the site with a
-                tunnel such as ngrok or Cloudflare Tunnel, or connect a staging site instead. Otherwise,
-                use an application password.
+                tunnel such as ngrok or Cloudflare Tunnel, or connect a staging site instead.
+                {canUsePassword && ' Otherwise, use an application password.'}
               </span>
             </div>
           )}
-          {needsHttps && (
+          {oauthBlocked && (
             <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
               <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
               <span>
-                {agentMeta.label} only accepts <code>https://</code> server URLs, and this site uses{' '}
-                <code>http://</code>. Use an application password instead, or serve the site over HTTPS.
+                {needsHttps
+                  ? <>{agentMeta.label} only accepts <code>https://</code> server URLs, and this site uses{' '}
+                      <code>http://</code>.</>
+                  : <>OAuth sign-in requires HTTPS, and WordPress doesn't detect it on this site.</>}{' '}
+                {canUsePassword
+                  ? 'Use an application password instead, or serve the site over HTTPS.'
+                  : 'Enable HTTPS on this site, then come back to this page to connect.'}
               </span>
             </div>
           )}
