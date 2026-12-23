@@ -70,7 +70,7 @@ const AGENTS = [
   { id: 'cursor',         label: 'Cursor',          Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: 'https://www.loom.com/share/75a123e662f84118bfea5b5c4e2593eb', oauthVideoUrl: '' },
   { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: 'https://www.loom.com/share/cbea0194fcdd44d08f3a2f6c1c655bcc', oauthVideoUrl: '' },
-  { id: 'gemini',         label: 'Gemini (Spark)',  Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f3e8ff', fg: '#7c3aed', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#e6fbf4', fg: '#0d9488', cli: true, videoUrl: '', oauthVideoUrl: '' },
@@ -272,13 +272,6 @@ function buildArtifacts(serverName, serverUrl, username, password, siteName) {
 const STEP_SCREENSHOTS = {
   'claude-code/authorize': 'claude-code/01-authorize.webp',
   'codex-cli/authorize': 'codex-cli/01-authorize.webp',
-  'gemini/spark': 'gemini/01-spark@2x.webp',
-  'gemini/connected-apps': 'gemini/02-connected-apps@2x.webp',
-  'gemini/url': 'gemini/03-custom-app-url@2x.webp',
-  'gemini/confirm': 'gemini/04-confirm-url@2x.webp',
-  'gemini/consent': 'gemini/05-consent@2x.webp',
-  'gemini/authorize': 'gemini/06-authorize.webp',
-  'gemini/save': 'gemini/07-save@2x.webp',
   'cursor/password-customize': 'cursor/password-01-customize.webp',
   'cursor/password-new': 'cursor/password-02-new-mcp-server.webp',
   'cursor/password-file': 'cursor/password-03-mcp-json.webp',
@@ -532,6 +525,8 @@ function buildOAuth(serverName, serverUrl) {
   const claudeDeeplink = 'https://claude.ai/customize/connectors?modal=add-custom-connector'
     + `&connectorName=${encodeURIComponent(serverName)}&connectorUrl=${encodeURIComponent(serverUrl)}`
 
+  const geminiDeeplink = `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(serverUrl)}`
+
   const json = (value) => JSON.stringify(value, null, 2)
 
   const perAgent = {
@@ -593,18 +588,17 @@ function buildOAuth(serverName, serverUrl) {
         shot('codex-cli/authorize', `Codex opens your WordPress site in your browser. Log in if needed and click <strong>Authorize</strong>. If nothing opens, run <code>codex mcp login ${serverName}</code>`, 'This site\'s Authorize page'),
       ],
     }],
+    // The button opens Gemini's Connect to an MCP server dialog with the URL
+    // already filled in; the video gets there by hand.
     'gemini': [{
       ...guide,
-      hint: 'Spark connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
-      steps: [
-        shot('gemini/spark', 'Open <strong>gemini.google.com</strong> and switch to <strong>Spark</strong>', 'Switching to Spark'),
-        shot('gemini/connected-apps', 'Click <strong>Connected Apps</strong> in the sidebar', 'Connected Apps in the sidebar'),
-        shot('gemini/url', 'Under <strong>Custom apps for Spark</strong>, paste the MCP Server URL and click <strong>Next</strong>', 'Custom apps for Spark URL field', withUrl),
-        shot('gemini/confirm', 'Check the URL and click <strong>Next</strong>', 'Connect to an MCP server dialog'),
-        shot('gemini/consent', 'Tick <strong>I understand and accept the security and privacy risks</strong> and click <strong>Connect</strong>', 'Security and privacy confirmation'),
-        authorizeStep('gemini'),
-        shot('gemini/save', 'Back in Gemini, check the available actions and click <strong>Connect</strong>', 'Save your custom app dialog'),
-      ],
+      hint: 'Gemini connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
+    }, {
+      kind: 'deeplink', title: 'One-click install', button: 'Add to Gemini',
+      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video.',
+      value: geminiDeeplink,
+      videoIsAlternative: true,
+      video: connectVideo('gemini-instructions.mp4', 'gemini/video-poster.webp', 'How to add your site to Gemini as a custom app'),
     }],
     'vscode-copilot': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to VS Code',

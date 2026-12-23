@@ -66,7 +66,7 @@ Write `storyboards/<name>.json`. `SKILL/example-storyboard.json` is a complete o
 | --- | --- |
 | `click` | `at`, `to` (capture shown after), optional `cursor`: `hand` (default), `text`, `arrow`, and `hover` (capture with the button highlighted, shown only while the video's mouse is on it; only the button is taken from it) |
 | `type` | `text`, `region` (the tight box around the typed text in the `to` capture), `to`; `paste: true` makes it appear at once |
-| `scroll` | `region` (the part that scrolls), `by` (distance, 0 to 1), `to` |
+| `scroll` | `region` (the part that scrolls), `by` (distance, 0 to 1), `to`. When a whole dialog scrolls under its own rounded or faded top edge: `radius` (its corner, as a share of the capture's width) and `inset` (height of that edge, as a share of the capture's height) |
 | `wait`, `look` | `seconds`, optional `to` |
 
 - Every step takes `label`, `hold` (seconds), `focus` ([x, y]) and `zoom`. The camera already goes to each click by itself and stays still while the next target is comfortably in view.

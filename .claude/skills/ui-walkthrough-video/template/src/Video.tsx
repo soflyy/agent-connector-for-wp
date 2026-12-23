@@ -71,9 +71,9 @@ export const Video: React.FC<{ name: string; c: any }> = ({ name, c }) => {
             <Img src={src(now.screen)} style={{ ...fill, opacity: fade }} />
             {lit(false)}
             {scroll ? (
-              <div style={{ position: "absolute", left: pct(scroll.region[0]), top: pct(scroll.region[1]), width: pct(scroll.region[2]), height: pct(scroll.region[3]), overflow: "hidden" }}>
+              <div style={{ position: "absolute", left: pct(scroll.region[0]), top: pct(scroll.region[1]), width: pct(scroll.region[2]), height: pct(scroll.region[3]), overflow: "hidden", borderTopLeftRadius: scroll.radius * g.w, borderTopRightRadius: scroll.radius * g.w }}>
                 {[[scroll.from, -scroll.by * p], [scroll.to, scroll.by * (1 - p)]].map(([s, dy]: any, i) => (
-                  <div key={i} style={{ position: "absolute", overflow: "hidden", left: 0, width: "100%", height: "100%", top: pct(dy / scroll.region[3]) }}>
+                  <div key={i} style={{ position: "absolute", overflow: "hidden", left: 0, width: "100%", height: "100%", top: pct(dy / scroll.region[3]), clipPath: i ? `inset(${pct(scroll.inset / scroll.region[3])} 0 0 0)` : undefined }}>
                     <Img src={src(s)} style={{ position: "absolute", maxWidth: "none", width: pct(1 / scroll.region[2]), height: pct(1 / scroll.region[3]), left: pct(-scroll.region[0] / scroll.region[2]), top: pct(-scroll.region[1] / scroll.region[3]) }} />
                   </div>
                 ))}
