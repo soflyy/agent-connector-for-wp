@@ -1833,11 +1833,6 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   const oauthBlocked = needsHttps || !status.oauthTransportAllowed
   const oauthCaveat = oauthBlocked || localCaveat
 
-  // The site's address as the user would type it (scheme + host + port), for
-  // the local-site warning.
-  let siteOrigin = initial.serverUrl
-  try { siteOrigin = new URL(initial.serverUrl).origin } catch {}
-
   // An agent the OAuth flow can't serve (the .mcpb entry) goes straight to
   // the application password, with no method picker.
   const passwordOnly = !!agentMeta.passwordOnly
@@ -1875,10 +1870,11 @@ function GenerateStep({ selectedAgent, status, onBack }) {
             <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
               <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
               <span>
-                <code>{siteOrigin}</code> is a local or private address, so {agentMeta.label} can't
-                reach it from the internet to finish signing in. To use OAuth, expose the site with a
-                tunnel such as ngrok or Cloudflare Tunnel, or connect a staging site instead.
-                {canUsePassword && ' Otherwise, use an application password.'}
+                This looks like a site on your own computer or network. OAuth only works when{' '}
+                {agentMeta.label} can open your site online.{' '}
+                {canUsePassword
+                  ? 'Choose Application Password above, or connect your live site.'
+                  : 'Connect your live site instead.'}
               </span>
             </div>
           )}
