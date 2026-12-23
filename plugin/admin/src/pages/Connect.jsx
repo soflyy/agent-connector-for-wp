@@ -9,7 +9,7 @@ import { VscVscode } from 'react-icons/vsc'
 import { CursorIcon, AntigravityIcon, ClaudeIcon } from '../components/BrandIcons'
 import { api, initial, DEMO_URL } from '../api'
 import { downloadMcpb } from '../mcpb'
-import { downloadChatgptPlugin } from '../chatgptPlugin'
+import { basicAuth, downloadChatgptPlugin } from '../chatgptPlugin'
 import { EMBED, notifyParent } from '../embed'
 
 // On local environments the site isn't reachable over the internet, so OAuth
@@ -298,8 +298,8 @@ const STEP_SCREENSHOTS = {
   'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect@2x.webp',
   'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps@2x.webp',
   'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server@2x.webp',
-  'chatgpt/password-command': 'chatgpt/password-03-command@2x.webp',
-  'chatgpt/password-env': 'chatgpt/password-04-env-save@2x.webp',
+  'chatgpt/password-url': 'chatgpt/password-03-url@2x.webp',
+  'chatgpt/password-header': 'chatgpt/password-04-header-save@2x.webp',
 }
 
 // Application-password setup as a config file: for each agent, the file it
@@ -419,28 +419,26 @@ function chatgptPluginSteps() {
 }
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
-// form, running the same stdio proxy as the other password paths. ChatGPT's
-// custom MCP server form (the OAuth path) can't send a password, so this is the only
-// way there. Built here rather than server-side so it can carry screenshots.
+// form, connecting straight to the site with a Basic auth header, like the
+// downloaded plugin. Built here rather than server-side so it can carry
+// screenshots.
 function chatgptPasswordBlock({ name, serverUrl, username, password }) {
   return {
     kind: 'fields', title: 'MCP server settings',
+    needsNode: false,
     value: [
-      { label: 'Name',            value: name },
-      { label: 'Type',            value: 'STDIO' },
-      { label: 'Command',         value: 'npx' },
-      { label: 'Argument 1',      value: '-y' },
-      { label: 'Argument 2',      value: `${PROXY_PACKAGE}@latest` },
-      { heading: 'Environment variables' },
-      { label: 'WP_API_URL',      value: serverUrl },
-      { label: 'WP_API_USERNAME', value: username },
-      { label: 'WP_API_PASSWORD', value: password, secret: true },
+      { label: 'Name',  value: name },
+      { label: 'Type',  value: 'Streamable HTTP' },
+      { label: 'URL',   value: serverUrl },
+      { heading: 'Headers' },
+      { label: 'Key',   value: 'Authorization' },
+      { label: 'Value', value: basicAuth(username, password), secret: true },
     ],
     steps: [
       shot('chatgpt/password-settings', 'In the ChatGPT desktop app, open <strong>Settings</strong> → <strong>Plugins</strong> → <strong>MCPs</strong>', 'Settings → Plugins → MCPs'),
       shot('chatgpt/password-add', 'Click <strong>Add</strong>, then <strong>Add MCP server</strong>', 'Add → Add MCP server'),
-      shot('chatgpt/password-command', 'Enter the name, keep <strong>Type</strong> on <strong>STDIO</strong>, and add the command and both arguments', 'Name, type, command and arguments'),
-      shot('chatgpt/password-env', 'Add the three environment variables from above and click <strong>Save</strong>', 'Environment variables and Save'),
+      shot('chatgpt/password-url', 'Enter the name, switch <strong>Type</strong> to <strong>Streamable HTTP</strong>, and enter the URL', 'Name, type and URL'),
+      shot('chatgpt/password-header', 'Under <strong>Headers</strong>, enter the key and value from above, then click <strong>Save</strong>', 'Authorization header and Save'),
     ],
   }
 }
@@ -1603,8 +1601,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
       password: generatedPassword ?? existingPw,
     }), manual: true }]
   }
-  // Every application-password setup except the ChatGPT plugin runs the npx
-  // proxy, so each card says it needs Node.js unless its own hint already does.
+  // Every application-password setup except ChatGPT's runs the npx proxy, so each card says it needs Node.js unless its own hint already does.
   blocks = blocks.map((b) => (
     b.needsNode === false || /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
   ))

@@ -28,7 +28,7 @@ export function pluginVersion(now = Date.now()) {
 
 // Basic auth value. Encoded as UTF-8 first: btoa() alone throws on usernames
 // outside Latin-1.
-function basicAuth(username, password) {
+export function basicAuth(username, password) {
   return `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${username}:${password}`)))}`
 }
 
