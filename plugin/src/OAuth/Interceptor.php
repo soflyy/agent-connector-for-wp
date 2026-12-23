@@ -121,10 +121,12 @@ final class Interceptor {
 		$token     = substr( $auth_header, 7 );
 		$token_row = Db::get_token_by_access_hash( Db::hash_token( $token ) );
 
-		// Expired, revoked or unknown token. The challenge is what tells the
+		// Expired, revoked or unknown token, or one whose user has since been
+		// deleted (left to continue, that request would be refused further on
+		// with a 401 that has no challenge). The challenge is what tells the
 		// client to refresh or sign in again; error="invalid_token" is the
 		// RFC 6750 §3.1 code for exactly this case.
-		if ( null === $token_row ) {
+		if ( null === $token_row || false === get_userdata( (int) $token_row['user_id'] ) ) {
 			self::send_auth_challenge( 'invalid_token', 'Invalid or expired access token.' );
 			return new WP_Error(
 				'rest_invalid_token',
