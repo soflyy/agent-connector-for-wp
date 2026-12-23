@@ -11,6 +11,7 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a PR.
 | `abilities-generator/` | The `wp-mcp-generator` skill + scripts. | [`abilities-generator/README.md`](abilities-generator/README.md) |
 | `ability-packs/` | Generated ability-pack plugins (the generator's output). | — |
 | `bin/` | Dev scripts (`install.sh` symlinks `plugin/` + `universal-abilities-plugin/` into a WP install). | — |
+| `.claude/skills/ui-walkthrough-video/` | Claude Code skill that makes the Connect screen's instruction videos from screenshots. Development only, never shipped. | [`SKILL.md`](.claude/skills/ui-walkthrough-video/SKILL.md) |
 
 Each subproject has its own README/CONTRIBUTING. The PR-title release automation
 below applies to both `plugin/` and `universal-abilities-plugin/` — the latter via
