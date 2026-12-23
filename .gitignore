@@ -22,8 +22,12 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Local agent worktrees / session state
-.claude/
+# Local agent worktrees / session state. Shared skills are tracked.
+.claude/*
+!.claude/skills/
+
+# Walkthrough video workspace: raw captures can show private data
+/.video-studio/
 
 # npm dependencies (plugin/admin build)
 node_modules/
