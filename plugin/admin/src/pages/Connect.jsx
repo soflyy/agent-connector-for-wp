@@ -299,7 +299,6 @@ const STEP_SCREENSHOTS = {
   'antigravity/submit': 'antigravity/06-submit@2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/authorize': 'chatgpt/05-authorize.webp',
   'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-sidebar@2x.webp',
   'chatgpt/plugin-customize': 'chatgpt/plugin-02-customize@2x.webp',
   'chatgpt/plugin-upload': 'chatgpt/plugin-03-upload-archive@2x.webp',
@@ -417,8 +416,7 @@ function passwordConfigBlock(agentId, { name, serverUrl, username, password }) {
   }
 }
 
-// Installing the downloaded ChatGPT plugin, the same for both sign-in
-// methods (OAuth adds the sign-in after it).
+// Installing the downloaded ChatGPT plugin with an application password.
 function chatgptPluginSteps() {
   return [
     shot('chatgpt/plugin-sidebar', 'In ChatGPT, click the <strong>Plugins</strong> icon in the sidebar', 'Customize icon in the sidebar'),
@@ -545,15 +543,12 @@ function buildOAuth(serverName, serverUrl) {
       videoIsAlternative: true,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
-    'chatgpt': [{
-      ...guide,
-      video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
-    }, {
-      // The same plugin as the application-password path, but pointing at
-      // the site's endpoint: ChatGPT signs in over OAuth when it's installed.
-      // The video doesn't cover the upload, so this keeps its written steps.
-      kind: 'download', title: 'ChatGPT plugin', manual: 'Or upload a plugin instead',
-      hint: 'Download the plugin below and upload it to ChatGPT. It holds no password: you approve access on your site instead.',
+    // The same plugin as the application-password path, but pointing at the
+    // site's endpoint: ChatGPT signs in over OAuth when it's installed. The
+    // video adds the server by hand instead.
+    'chatgpt': [guide, {
+      kind: 'download', title: 'One-click install',
+      hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
       value: {
@@ -563,10 +558,8 @@ function buildOAuth(serverName, serverUrl) {
         siteIcon: initial.siteIcon,
         prompts: FIRST_PROMPT_STEP.prompts.map((p) => p.text),
       },
-      steps: [
-        ...chatgptPluginSteps(),
-        authorizeStep('chatgpt', 'ChatGPT asks you to sign in to the plugin.'),
-      ],
+      videoIsAlternative: true,
+      video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Cursor',
@@ -1250,8 +1243,7 @@ function Block({ block }) {
 
 // Renders an agent's blocks. Blocks marked `manual` (the do-it-yourself
 // fallback to a one-click or copy-paste route) sit behind a collapsed
-// "Or install manually" toggle below the rest; a string `manual` replaces that
-// label.
+// "Or install manually" toggle below the rest.
 // Ends a path (the main blocks, or the manual ones) with FIRST_PROMPT_STEP on
 // its last block, so every agent gets it without listing it.
 function withFirstPrompt(path) {
@@ -1292,7 +1284,7 @@ function BlockList({ blocks }) {
             className="flex items-center gap-2 text-base font-semibold text-gray-500 hover:text-gray-800 transition-colors"
           >
             {showManual ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            {typeof manual[0].manual === 'string' ? manual[0].manual : 'Or install manually'}
+            Or install manually
           </button>
           {showManual && manual.map((block, i) => <Block key={i} block={block} />)}
         </div>
