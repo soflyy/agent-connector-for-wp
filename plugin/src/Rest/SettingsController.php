@@ -295,9 +295,12 @@ final class SettingsController extends WP_REST_Controller {
 			return new WP_Error( 'pw_failed', __( 'Failed to generate an application password.', 'agent-connector' ), array( 'status' => 500 ) );
 		}
 
-		$result               = Connection::build_artifacts( $user->user_login, $password );
-		$result['password']   = $password;
-		return new WP_REST_Response( $result );
+		return new WP_REST_Response(
+			array(
+				'username' => $user->user_login,
+				'password' => $password,
+			)
+		);
 	}
 
 	public function get_registered_abilities( WP_REST_Request $request ): WP_REST_Response {

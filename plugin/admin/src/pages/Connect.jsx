@@ -8,8 +8,10 @@ import { SiOpenai, SiGooglegemini, SiWindsurf, SiZedindustries } from 'react-ico
 import { VscVscode } from 'react-icons/vsc'
 import { CursorIcon, AntigravityIcon, ClaudeIcon } from '../components/BrandIcons'
 import { api, initial, DEMO_URL } from '../api'
-import { downloadMcpb } from '../mcpb'
-import { basicAuth, downloadChatgptPlugin } from '../chatgptPlugin'
+import { basicAuth, downloadMcpb } from '../mcpb'
+import mcpbBridge from '../mcpbBridge.js?raw'
+import { downloadChatgptPlugin } from '../chatgptPlugin'
+import { claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
 
 // On local environments the site isn't reachable over the internet, so OAuth
@@ -47,29 +49,29 @@ function isLocalEnvironment() {
 // `httpsOnly: true` marks an agent whose OAuth connector refuses http:// URLs.
 //
 // The two video fields are per auth method and are not interchangeable:
-// `videoUrl` walks through the application-password + proxy setup, which looks
-// nothing like the OAuth flow. `oauthVideoUrl` is the OAuth walkthrough; while
-// it's empty the OAuth instructions simply show no video link (see Block).
+// `videoUrl` walks through the application-password setup, which looks nothing
+// like the OAuth flow. `oauthVideoUrl` is the OAuth walkthrough. While one is
+// empty, those instructions simply show no video link (see Block).
 // Ordered by expected popularity — the first POPULAR_COUNT entries are the
 // picker's collapsed set, so this order is UI, not just cosmetics.
 //
 // Agents without dedicated instructions fall back to the generic "Other"
-// blocks (see the `|| perAgent.other` / find('other') lookups).
+// ones (see the `|| perAgent.other` / `|| PASSWORD_SETUPS.other` lookups).
 //
 // ChatGPT covers the ChatGPT desktop app, which now includes Codex: its OAuth
 // video adds a custom MCP server (connected from OpenAI's cloud, hence no `cli`),
 // its application-password steps configure Codex's local MCP servers.
 //
-// `mcpb: true` offers a one-click MCP Bundle download (see ../mcpb.js) ahead
-// of the manual application-password instructions. `passwordOnly: true` marks
+// `mcpb: true` makes the application-password setup a one-click MCP Bundle
+// download (see ../mcpb.js). `passwordOnly: true` marks
 // an entry the OAuth flow can't serve, so the method picker is skipped;
 // `oauthOnly: true` is the reverse, for hosted apps that only take a URL.
 const AGENTS = [
-  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', mcpb: true, httpsOnly: true, videoUrl: 'https://www.loom.com/share/b4d96754bae04d2e9ab6288ad3bb970b', oauthVideoUrl: '' },
+  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', mcpb: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'cursor',         label: 'Cursor',          Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: 'https://www.loom.com/share/75a123e662f84118bfea5b5c4e2593eb', oauthVideoUrl: '' },
-  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: 'https://www.loom.com/share/cbea0194fcdd44d08f3a2f6c1c655bcc', oauthVideoUrl: '' },
+  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f3e8ff', fg: '#7c3aed', cli: true, videoUrl: '', oauthVideoUrl: '' },
@@ -82,180 +84,6 @@ const AGENTS = [
   { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, mcpb: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b', videoUrl: '', oauthVideoUrl: '' },
 ]
-
-// ─── Client-side artifact builder ────────────────────────────────────────────
-
-const PROXY_PACKAGE = '@automattic/mcp-wordpress-remote'
-
-// Double-quoted rather than single-quoted: these commands are copy-pasted
-// into whatever terminal the operator has (bash/zsh, PowerShell, or Windows
-// cmd.exe). cmd.exe doesn't treat single quotes as quote characters at all —
-// they pass through literally into the argument — so a single-quoted
-// argument containing a space or special character breaks `codex`/`claude`
-// CLI's own parsing on Windows. Double quotes are understood by all three.
-function shellArg(s) {
-  return '"' + s.replace(/[\\"]/g, '\\$&') + '"'
-}
-
-function buildArtifacts(serverName, serverUrl, username, password, siteName) {
-  const env = {
-    WP_API_URL: serverUrl,
-    WP_API_USERNAME: username,
-    WP_API_PASSWORD: password,
-    OAUTH_ENABLED: 'false',
-  }
-  const serverEntry = { command: 'npx', args: ['-y', PROXY_PACKAGE], env }
-
-  const codexCliCmd = [
-    'codex', 'mcp', 'add', shellArg(serverName),
-    ...Object.entries(env).flatMap(([k, v]) => ['--env', shellArg(`${k}=${v}`)]),
-    '--', 'npx', '-y', shellArg(PROXY_PACKAGE),
-  ].join(' ')
-
-  const claudeCodeCmd = [
-    'claude', 'mcp', 'add', shellArg(serverName),
-    ...Object.entries(env).flatMap(([k, v]) => ['--env', shellArg(`${k}=${v}`)]),
-    '--', 'npx', '-y', shellArg(PROXY_PACKAGE),
-  ].join(' ')
-
-  const vscodeConfig = JSON.stringify({ name: serverName, ...serverEntry })
-  const vscodeDeeplink = 'vscode:mcp/install?' + encodeURIComponent(vscodeConfig)
-  const vscodeCLI = 'code --add-mcp ' + shellArg(vscodeConfig)
-
-  const cursorConfig = btoa(JSON.stringify(serverEntry))
-  const cursorDeeplink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(serverName)}&config=${encodeURIComponent(cursorConfig)}`
-
-  const agentPrompt = [
-    'Configure an MCP server for me.',
-    '',
-    `Server name: ${serverName}`,
-    '',
-    'Command:',
-    'npx',
-    '',
-    'Arguments:',
-    '-y',
-    PROXY_PACKAGE,
-    '',
-    'Environment variables:',
-    '',
-    `WP_API_URL=${env.WP_API_URL}`,
-    '',
-    `WP_API_USERNAME=${env.WP_API_USERNAME}`,
-    '',
-    `WP_API_PASSWORD=${env.WP_API_PASSWORD}`,
-    '',
-    'OAUTH_ENABLED=false',
-    '',
-    'Requirements:',
-    '',
-    'Perform the installation and configuration yourself whenever possible.',
-    'Detect the operating system and MCP client automatically.',
-    'Verify that node, npm, and npx are available.',
-    "If Node.js is missing, attempt to install the latest LTS version automatically using the platform's standard installation method. Only ask the user for help if elevated permissions, security restrictions, interactive approval, or platform limitations prevent automatic installation.",
-    'If automatic Node.js installation is not possible, explain exactly why and provide the official Node.js download location.',
-    'Locate the MCP configuration file automatically.',
-    'Create a backup before making any changes.',
-    'Add this MCP server without removing, replacing, or modifying any existing MCP servers.',
-    'Validate the configuration before saving.',
-    `Verify that the package ${PROXY_PACKAGE} is available.`,
-    'If possible, perform a basic startup test to confirm the MCP server can launch.',
-    'Show exact errors if any step fails.',
-    'Do not make assumptions about configuration file locations when they can be discovered automatically.',
-    'If the MCP client must be identified by the user, ask only for that information and continue.',
-    'After configuration changes are made, instruct the user to completely restart the MCP client because many MCP clients do not reliably hot-reload server configurations.',
-    'If automatic configuration is not possible, provide the exact file path that must be edited and the exact configuration that must be added.',
-    'Never overwrite unrelated configuration.',
-    'Never claim success unless the configuration was actually written or the server was verified to already exist.',
-    'If any part of the process cannot be verified, explicitly state what remains unverified.',
-    'Prefer taking action over providing instructions.',
-    'Optimize for completing the task correctly on the first attempt with minimal user involvement.',
-    '',
-    'At the end, report only:',
-    '',
-    'What was changed.',
-    'Any errors encountered.',
-    'Whether a restart is required.',
-    'Any remaining manual steps.',
-  ].join('\n')
-
-  const codexToml = [
-    '[[mcp_servers]]',
-    `name = ${JSON.stringify(serverName)}`,
-    `command = "npx"`,
-    `args = ["-y", ${JSON.stringify(PROXY_PACKAGE)}]`,
-    `env = { ${Object.entries(env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')} }`,
-  ].join('\n')
-
-  return {
-    url: serverUrl,
-    username,
-    agents: [
-      {
-        id: 'codex-cli',
-        label: 'Codex CLI',
-        blocks: [{
-          kind: 'command', title: 'Terminal command',
-          hint: 'Run this in your terminal to add the server to Codex CLI. It writes to ~/.codex/config.toml automatically (Node.js required).',
-          value: codexCliCmd,
-          steps: [
-            'Copy the command above',
-            'Open your terminal and paste it',
-            'Codex CLI will confirm the server was added',
-          ],
-        }],
-      },
-      {
-        id: 'claude-code',
-        label: 'Claude Code CLI',
-        blocks: [{
-          kind: 'command', title: 'Terminal command',
-          hint: 'Run this in your terminal to add the server to Claude Code (Node.js required).',
-          value: claudeCodeCmd,
-          steps: [
-            'Copy the command above',
-            'Open your terminal and paste it',
-            'Claude Code will confirm the server was added',
-          ],
-        }],
-      },
-      {
-        id: 'claude-desktop',
-        label: 'Claude Desktop',
-        blocks: [{
-          kind: 'json', title: 'mcpServers config',
-          hint: 'Add this to your <code>claude_desktop_config.json</code>. Find it at:<br>· <strong>macOS:</strong> <code>~/Library/Application Support/Claude/claude_desktop_config.json</code><br>· <strong>Windows:</strong> <code>%APPDATA%\\Claude\\claude_desktop_config.json</code>',
-          value: JSON.stringify({ mcpServers: { [serverName]: { command: 'npx', args: ['-y', PROXY_PACKAGE + '@latest'], env: { WP_API_URL: env.WP_API_URL, WP_API_USERNAME: env.WP_API_USERNAME, WP_API_PASSWORD: env.WP_API_PASSWORD } } } }, null, 2),
-          steps: [
-            'Copy the JSON above',
-            'Open <code>claude_desktop_config.json</code>',
-            'Merge the <code>mcpServers</code> entry into the file. Don\'t replace the whole file',
-            'Save and restart Claude Desktop',
-          ],
-        }],
-      },
-      {
-        id: 'other',
-        label: 'Other',
-        blocks: [{
-          kind: 'fields', title: 'MCP server settings',
-          hint: null,
-          value: [
-            { label: 'Name',            value: serverName },
-            { label: 'Command',         value: 'npx' },
-            { label: 'Arguments',       value: `-y ${PROXY_PACKAGE}@latest` },
-            { label: 'WP_API_URL',      value: env.WP_API_URL },
-            { label: 'WP_API_USERNAME', value: env.WP_API_USERNAME },
-            { label: 'WP_API_PASSWORD', value: env.WP_API_PASSWORD, secret: true },
-          ],
-          steps: [
-            'Add an MCP server with the settings above',
-          ],
-        }],
-      },
-    ],
-  }
-}
 
 // ─── OAuth (remote URL) artifact builder ─────────────────────────────────────
 //
@@ -303,110 +131,143 @@ const STEP_SCREENSHOTS = {
   'chatgpt/password-header': 'chatgpt/password-04-header-save-2x.webp',
 }
 
-// Application-password setup as a config file: for each agent, the file it
-// reads, the JSON to merge into it, and how to get there. The server entry is
-// the same stdio proxy everywhere; only the wrapping differs per app.
-const PASSWORD_CONFIGS = {
-  cursor: {
-    file: '~/.cursor/mcp.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    // A function: shot() is defined further down.
-    steps: () => [
-      shot('cursor/password-customize', 'In Cursor, click <strong>Customize</strong> in the sidebar', 'Customize in the Cursor sidebar'),
-      shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
-      shot('cursor/password-file', 'Cursor opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
-    ],
-  },
-  'vscode-copilot': {
-    file: 'mcp.json',
-    wrap: (name, entry) => ({ servers: { [name]: { type: 'stdio', ...entry } } }),
+// Where an app keeps its config, with the server entry (see ../passwordServers.js)
+// wrapped the way that app expects it.
+const pasteInto = (key) => `Paste the JSON above. If the file already has <code>${key}</code>, add this server inside it instead of replacing the file`
+const configBlock = (title, config, steps, extra = {}) => ({
+  kind: 'json', title, value: JSON.stringify(config, null, 2), steps, ...extra,
+})
+
+// Application-password setup per agent: the blocks to show, given the server's
+// name and URL and the credentials. Claude Desktop and ChatGPT download a file
+// instead (see passwordBlocks).
+const PASSWORD_SETUPS = {
+  cursor: (p) => [configBlock('~/.cursor/mcp.json', { mcpServers: { [p.serverName]: proxyServer(p) } }, [
+    shot('cursor/password-customize', 'In Cursor, click <strong>Customize</strong> in the sidebar', 'Customize in the Cursor sidebar'),
+    shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
+    shot('cursor/password-file', 'Cursor opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
+  ], { hint: 'Requires Node.js.' })],
+  'claude-code': (p) => [{
+    kind: 'command', title: 'Terminal command',
+    value: claudeCodeCommand(p),
     steps: [
-      'Open the Command Palette and run <strong>MCP: Open User Configuration</strong>',
-      'Paste the JSON above. If the file already has <code>servers</code>, add this server inside it instead of replacing the file',
-      'Save the file. VS Code starts the server, and Copilot can use it in agent mode',
+      'Copy the command above',
+      'Open your terminal and paste it',
+      'Claude Code will confirm the server was added',
     ],
-  },
-  cline: {
-    file: 'cline_mcp_settings.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
+  }],
+  'codex-cli': (p) => [{
+    kind: 'toml', title: '~/.codex/config.toml',
+    value: codexToml(p),
     steps: [
-      'In the Cline panel, open the MCP servers settings and choose to edit <code>cline_mcp_settings.json</code>',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file. Cline reloads its servers automatically',
+      'Open <code>~/.codex/config.toml</code> (create it if it doesn\'t exist)',
+      'Paste the lines above at the end of the file and save',
+      'Restart Codex CLI',
     ],
-  },
-  windsurf: {
-    file: '~/.config/devin/mcp_config.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
+  }],
+  'vscode-copilot': (p) => [configBlock('mcp.json', { servers: { [p.serverName]: directServer('vscode-copilot', p) } }, [
+    'Open the Command Palette and run <strong>MCP: Open User Configuration</strong>',
+    pasteInto('servers'),
+    'Save the file. VS Code starts the server, and Copilot can use it in agent mode',
+  ])],
+  cline: (p) => [configBlock('cline_mcp_settings.json', { mcpServers: { [p.serverName]: directServer('cline', p) } }, [
+    'In the Cline panel, open the MCP servers settings and choose to edit <code>cline_mcp_settings.json</code>',
+    pasteInto('mcpServers'),
+    'Save the file. Cline reloads its servers automatically',
+  ])],
+  windsurf: (p) => [configBlock('~/.config/devin/mcp_config.json', { mcpServers: { [p.serverName]: directServer('windsurf', p) } }, [
+    'Open <code>~/.config/devin/mcp_config.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save the file, then check the server in Devin Desktop under <strong>Open customizations</strong>',
+  ])],
+  zed: (p) => [configBlock('settings.json', { context_servers: { [p.serverName]: directServer('zed', p) } }, [
+    'In Zed, run <strong>zed: open settings file</strong> from the command palette',
+    'Add the JSON above. If the file already has <code>context_servers</code>, add this server inside it instead of replacing the file',
+    'Save. The server shows up under <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>',
+  ])],
+  opencode: (p) => [configBlock('opencode.json', { $schema: 'https://opencode.ai/config.json', mcp: { [p.serverName]: directServer('opencode', p) } }, [
+    'Open <code>opencode.json</code> in your project, or <code>~/.config/opencode/opencode.json</code> for every project',
+    pasteInto('mcp'),
+    'Save and restart OpenCode',
+  ])],
+  goose: (p) => [{
+    kind: 'fields', title: 'Extension settings',
+    value: [
+      { label: 'Extension Name', value: p.serverName },
+      { label: 'Type',           value: 'Streamable HTTP' },
+      { label: 'Endpoint',       value: p.serverUrl },
+      ...authHeaderFields('Request Headers', 'Header name', p),
+    ],
     steps: [
-      'Open <code>~/.config/devin/mcp_config.json</code> (create it if it doesn\'t exist)',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file, then check the server in Devin Desktop under <strong>Open customizations</strong>',
+      shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension'),
+      'Enter the name, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and enter the endpoint',
+      'Under <strong>Request Headers</strong>, enter the header name and value, then click <strong>Add</strong>',
+      'Click <strong>Add Extension</strong>',
     ],
-  },
-  zed: {
-    file: 'settings.json',
-    wrap: (name, entry) => ({ context_servers: { [name]: entry } }),
-    steps: [
-      'In Zed, run <strong>zed: open settings file</strong> from the command palette',
-      'Add the JSON above. If the file already has <code>context_servers</code>, add this server inside it instead of replacing the file',
-      'Save. The server shows up under <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>',
-    ],
-  },
-  opencode: {
-    file: 'opencode.json',
-    wrap: (name, entry) => ({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: entry.env, enabled: true } } }),
-    steps: [
-      'Open <code>opencode.json</code> in your project, or <code>~/.config/opencode/opencode.json</code> for every project',
-      'Paste the JSON above. If the file already has <code>mcp</code>, add this server inside it instead of replacing the file',
-      'Save and restart OpenCode',
-    ],
-  },
-  antigravity: {
-    file: 'mcp_config.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: () => [
-      shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-      shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file, then click the refresh icon next to <strong>Installed MCP Servers</strong>',
-    ],
-  },
-  pi: {
-    file: '~/.config/mcp/mcp.json',
-    hint: 'Pi needs the <code>pi-mcp-adapter</code> extension for MCP: run <code>pi install npm:pi-mcp-adapter</code> first.',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: [
-      'Open <code>~/.config/mcp/mcp.json</code> (create it if it doesn\'t exist)',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save and restart Pi',
-    ],
-  },
-  other: {
-    file: 'your app\'s MCP config file',
-    hint: 'Most apps read this <code>mcpServers</code> format. Check your app\'s docs for where its MCP config file lives.',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: [
+  }],
+  antigravity: (p) => [configBlock('mcp_config.json', { mcpServers: { [p.serverName]: directServer('antigravity', p) } }, [
+    shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
+    shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+    pasteInto('mcpServers'),
+    'Save the file, then click the refresh icon next to <strong>Installed MCP Servers</strong>',
+  ])],
+  pi: (p) => [configBlock('~/.config/mcp/mcp.json', { mcpServers: { [p.serverName]: directServer('pi', p) } }, [
+    'Open <code>~/.config/mcp/mcp.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save and restart Pi',
+  ], { hint: 'Pi needs the <code>pi-mcp-adapter</code> extension for MCP: run <code>pi install npm:pi-mcp-adapter</code> first.' })],
+  other: (p) => {
+    const title = 'Your app\'s MCP config file'
+    const steps = [
       'Open your app\'s MCP configuration file',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
+      pasteInto('mcpServers'),
       'Save and restart the app',
-    ],
+    ]
+    return [
+      configBlock(title, { mcpServers: { [p.serverName]: directServer('other', p) } }, steps, {
+        hint: 'Most apps read this <code>mcpServers</code> format. Check your app\'s docs for where its MCP config file lives.',
+      }),
+      configBlock(title, { mcpServers: { [p.serverName]: proxyServer(p) } }, steps, {
+        hint: 'For apps that only run local MCP servers. Requires Node.js.',
+        manual: 'My app can\'t connect to a URL',
+      }),
+    ]
   },
 }
 
-function passwordConfigBlock(agentId, { name, serverUrl, username, password }) {
-  const config = PASSWORD_CONFIGS[agentId]
-  const entry = {
-    command: 'npx',
-    args: ['-y', `${PROXY_PACKAGE}@latest`],
-    env: { WP_API_URL: serverUrl, WP_API_USERNAME: username, WP_API_PASSWORD: password },
+// The rows for an app's own custom-header fields.
+function authHeaderFields(heading, keyLabel, { username, password }) {
+  return [
+    { heading },
+    { label: keyLabel, value: 'Authorization' },
+    { label: 'Value',  value: basicAuth(username, password), secret: true },
+  ]
+}
+
+function passwordBlocks(agent, params) {
+  const site = { ...params, siteName: initial.siteName, siteIcon: initial.siteIcon }
+  if (agent.mcpb) {
+    const forClaude = agent.id === 'claude-desktop'
+    return [{
+      kind: 'mcpb', title: 'One-click install',
+      hint: `Download the file below and double click it. ${forClaude ? '' : 'Some apps need Node.js installed to run it. '}This file includes your application password, so keep it private.`,
+      button: forClaude ? 'Download for Claude' : 'Download .mcpb file',
+      value: { ...site, bridgeSource: mcpbBridge },
+    }]
   }
-  return {
-    kind: 'json', title: config.file,
-    hint: config.hint || null,
-    value: JSON.stringify(config.wrap(name, entry), null, 2),
-    steps: typeof config.steps === 'function' ? config.steps() : config.steps,
+  if (agent.id === 'chatgpt') {
+    // A ChatGPT plugin to download and upload, with ChatGPT's own Add MCP
+    // server form as the manual fallback.
+    return [{
+      kind: 'download', title: 'One-click install',
+      hint: 'Download the plugin below and upload it to ChatGPT. This file includes your application password, so keep it private.',
+      button: 'Download ChatGPT plugin',
+      download: downloadChatgptPlugin,
+      steps: chatgptPluginSteps(),
+      value: { ...site, prompts: PLUGIN_PROMPTS },
+    }, { ...chatgptPasswordBlock(params), manual: true }]
   }
+  return (PASSWORD_SETUPS[agent.id] || PASSWORD_SETUPS.other)(params)
 }
 
 // Installing the downloaded ChatGPT plugin with an application password.
@@ -421,19 +282,15 @@ function chatgptPluginSteps() {
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
 // form, connecting straight to the site with a Basic auth header, like the
-// downloaded plugin. Built here rather than server-side so it can carry
-// screenshots.
-function chatgptPasswordBlock({ name, serverUrl, username, password }) {
+// downloaded plugin.
+function chatgptPasswordBlock(params) {
   return {
     kind: 'fields', title: 'MCP server settings',
-    needsNode: false,
     value: [
-      { label: 'Name',  value: name },
+      { label: 'Name',  value: params.serverName },
       { label: 'Type',  value: 'Streamable HTTP' },
-      { label: 'URL',   value: serverUrl },
-      { heading: 'Headers' },
-      { label: 'Key',   value: 'Authorization' },
-      { label: 'Value', value: basicAuth(username, password), secret: true },
+      { label: 'URL',   value: params.serverUrl },
+      ...authHeaderFields('Headers', 'Key', params),
     ],
     steps: [
       shot('chatgpt/password-settings', 'In the ChatGPT desktop app, open <strong>Settings</strong> → <strong>Plugins</strong> → <strong>MCPs</strong>', 'Settings → Plugins → MCPs'),
@@ -1148,7 +1005,7 @@ function Block({ block }) {
     ? <Package className="w-4 h-4" />
     : block.kind === 'command'
     ? <Terminal className="w-4 h-4" />
-    : block.kind === 'json'
+    : block.kind === 'json' || block.kind === 'toml'
     ? <FileCode className="w-4 h-4" />
     : block.kind === 'deeplink'
     ? <Link className="w-4 h-4" />
@@ -1284,7 +1141,7 @@ function BlockList({ blocks }) {
             className="flex items-center gap-2 text-base font-semibold text-gray-500 hover:text-gray-800 transition-colors"
           >
             {showManual ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Or install manually
+            {typeof manual[0].manual === 'string' ? manual[0].manual : 'Or install manually'}
           </button>
           {showManual && manual.map((block, i) => <Block key={i} block={block} />)}
         </div>
@@ -1524,10 +1381,9 @@ function GeneratedPasswordNotice({ password }) {
   )
 }
 
-// The application-password + local-proxy flow: the agent runs Automattic's
-// mcp-wordpress-remote proxy locally (npx) and authenticates with a WordPress
-// application password. Shown first on local environments; also the path for
-// clients that can't reach a remote MCP server directly.
+// The application-password flow: the agent connects with a WordPress application
+// password sent as a Basic auth header (see ../passwordServers.js). Shown first on local environments; also the path for
+// agents that can't complete the OAuth sign-in.
 function AppPasswordFlow({ selectedAgent, status }) {
   const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
   const defaultName = `${agentMeta.label} App Password`
@@ -1538,7 +1394,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
   const [generatedPassword, setGeneratedPassword] = useState(null)
-  const [connection, setConnection] = useState(null)
+  const [connection, setConnection] = useState(null) // { username, password }
 
   async function handleGenerate() {
     setGenerating(true)
@@ -1546,7 +1402,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
     try {
       const data = await api.generate({ name })
       setGeneratedPassword(data.password)
-      setConnection(data)
+      setConnection({ username: data.username, password: data.password })
       notifyParent('credentials-generated', { method: 'password' })
     } catch (e) {
       setError(e.message)
@@ -1556,87 +1412,18 @@ function AppPasswordFlow({ selectedAgent, status }) {
   }
 
   function handleUseExisting() {
-    setConnection(buildArtifacts(
-      initial.serverName,
-      initial.serverUrl,
-      initial.username,
-      existingPw,
-      initial.siteName,
-    ))
-  }
-
-  // Agents without dedicated blocks (client- or server-built) get the generic
-  // "Other" instructions.
-  const agentData = connection?.agents?.find((a) => a.id === selectedAgent)
-    ?? connection?.agents?.find((a) => a.id === 'other')
-
-  // The .mcpb is built client-side from whichever password is in play, so it
-  // works for both the generated (server-built) and existing paths.
-  let blocks = agentData?.blocks ?? []
-  if (connection && PASSWORD_CONFIGS[agentMeta.id]) {
-    blocks = [passwordConfigBlock(agentMeta.id, {
-      name: initial.serverName,
-      serverUrl: initial.serverUrl,
-      username: connection.username ?? initial.username,
-      password: generatedPassword ?? existingPw,
-    })]
-  }
-  if (connection && agentMeta.id === 'chatgpt') {
-    // A ChatGPT plugin to download and upload, built client-side like the
-    // .mcpb, with ChatGPT's own Add MCP server form as the manual fallback.
-    const pluginBlock = {
-      kind: 'download', title: 'One-click install',
-      needsNode: false,
-      hint: 'Download the plugin below and upload it to ChatGPT. This file includes your application password, so keep it private.',
-      button: 'Download ChatGPT plugin',
-      download: downloadChatgptPlugin,
-      steps: chatgptPluginSteps(),
-      value: {
-        serverName: initial.serverName,
-        serverUrl: initial.serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        username: connection.username ?? initial.username,
-        password: generatedPassword ?? existingPw,
-        prompts: PLUGIN_PROMPTS,
-      },
-    }
-    blocks = [pluginBlock, { ...chatgptPasswordBlock({
-      name: initial.serverName,
-      serverUrl: initial.serverUrl,
-      username: connection.username ?? initial.username,
-      password: generatedPassword ?? existingPw,
-    }), manual: true }]
-  }
-  // Every application-password setup except ChatGPT's runs the npx proxy, so each card says it needs Node.js unless its own hint already does.
-  blocks = blocks.map((b) => (
-    b.needsNode === false || /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
-  ))
-  blocks = withVideo(blocks, agentMeta.videoUrl)
-  if (connection && agentMeta.mcpb) {
-    const mcpbBlock = {
-      kind: 'mcpb', title: 'One-click install',
-      hint: 'Download the file below and double click it. Requires Node.js. This file includes your application password, so keep it private.',
-      button: 'Download .mcpb file',
-      value: {
-        serverName: initial.serverName,
-        serverUrl: initial.serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        username: connection.username ?? initial.username,
-        password: generatedPassword ?? existingPw,
-      },
-    }
-    // The agent's own instructions (Claude Desktop's JSON config) stay
-    // available as the manual fallback.
-    blocks = agentMeta.id === 'mcpb' ? [mcpbBlock] : [mcpbBlock, ...blocks.map((b) => ({ ...b, manual: true }))]
+    setConnection({ username: initial.username, password: existingPw })
   }
 
   if (connection) {
     return (
       <div className="space-y-6">
         {generatedPassword && <GeneratedPasswordNotice password={generatedPassword} />}
-        <BlockList blocks={blocks} />
+        <BlockList blocks={withVideo(passwordBlocks(agentMeta, {
+          serverName: initial.serverName,
+          serverUrl: initial.serverUrl,
+          ...connection,
+        }), agentMeta.videoUrl)} />
       </div>
     )
   }
