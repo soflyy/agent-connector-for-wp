@@ -211,7 +211,7 @@ export default function Log() {
             Event logging is off — enable <strong>Debug</strong> in{' '}
             <button
               className="underline font-medium"
-              onClick={() => { window.location.hash = '/settings' }}
+              onClick={() => { window.location.hash = '/settings/debug' }}
             >
               Settings
             </button>
