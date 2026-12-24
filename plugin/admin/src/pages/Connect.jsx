@@ -11,7 +11,7 @@ import { api, initial, DEMO_URL } from '../api'
 import { basicAuth, downloadMcpb } from '../mcpb'
 import mcpbBridge from '../mcpbBridge.js?raw'
 import { downloadChatgptPlugin } from '../chatgptPlugin'
-import { prerequisites, prerequisitesByScope } from '../prerequisites'
+import { prerequisites } from '../prerequisites'
 import { claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
 
@@ -1631,7 +1631,6 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
 
   const hasPicker = !passwordOnly && !oauthOnly
-  const missing = hasPicker ? prerequisitesByScope(method, site) : { shared: [], own: prerequisites(method, site) }
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
 
@@ -1646,12 +1645,10 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         Connect <span style={{ color: agentMeta.fg }}>{agentMeta.label}</span>
       </h1>
 
-      <Prerequisites items={missing.shared} />
-
       {hasPicker && <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />}
 
       <div className="space-y-4">
-        <Prerequisites items={missing.own} onUsePassword={() => setMethod('password')} />
+        <Prerequisites items={prerequisites(method, site)} onUsePassword={() => setMethod('password')} />
         {method === 'oauth'
           ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
           : <AppPasswordFlow selectedAgent={selectedAgent} status={status} />}

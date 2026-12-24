@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { prerequisites, prerequisitesByScope } from './prerequisites.js'
+import { prerequisites } from './prerequisites.js'
 
 const claude = { label: 'Claude Desktop', httpsOnly: true }
 const cli = { label: 'Codex CLI', cli: true }
@@ -47,22 +47,4 @@ test('application passwords turned off', () => {
   assert.match(off('disabled')[0].detail, /^A plugin or theme turned them off\./)
   assert.match(off('disabled', 'Wordfence')[0].detail, /^The "Wordfence" plugin turned them off\./)
   assert.match(off('disabled_for_user', 'Wordfence')[0].detail, /turned them off for your account\./)
-})
-
-test('only what blocks both methods goes above the tabs', () => {
-  const split = (method, params) => {
-    const { shared, own } = prerequisitesByScope(method, { agent: claude, isLocal: false, canUsePassword: true, status: ready, ...params })
-    return [summary(shared), summary(own)]
-  }
-  const noHttps = {
-    serverUrl: 'http://example.com/mcp', canUsePassword: false,
-    status: { ...ready, oauthTransportAllowed: false, pwAvailable: false, pwUnavailableReason: 'transport' },
-  }
-  assert.deepEqual(split('oauth', noHttps), [['- Turn on HTTPS'], []])
-  assert.deepEqual(split('password', noHttps), [['- Turn on HTTPS'], []])
-  assert.deepEqual(split('oauth', { ...noHttps, isLocal: true }), [['- Turn on HTTPS'], []])
-  // Here the application password works, so HTTPS is only about OAuth.
-  const local = { serverUrl: 'http://site.test/mcp', isLocal: true }
-  assert.deepEqual(split('oauth', local), [[], ['- Put your site online', '- Turn on HTTPS']])
-  assert.deepEqual(split('password', local), [[], []])
 })
