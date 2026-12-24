@@ -261,7 +261,7 @@ function passwordBlocks(agent, params) {
     // server form as the manual fallback.
     return [{
       kind: 'download', title: 'One-click install',
-      hint: 'Download the plugin below and upload it to ChatGPT. This file includes your application password, so keep it private.',
+      hint: 'This file includes your application password, so keep it private.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
       steps: chatgptPluginSteps(),
@@ -399,7 +399,6 @@ function buildOAuth(serverName, serverUrl) {
     // with the name and URL already filled in.
     'claude-desktop': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
-      hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
       videoIsAlternative: true,
       videoCopy: serverUrl,
@@ -459,7 +458,6 @@ function buildOAuth(serverName, serverUrl) {
     // already filled in; the video gets there by hand.
     'gemini': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Gemini',
-      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video.',
       value: geminiDeeplink,
       videoIsAlternative: true,
       videoCopy: serverUrl,
