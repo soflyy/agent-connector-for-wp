@@ -251,7 +251,7 @@ function passwordBlocks(agent, params) {
     const forClaude = agent.id === 'claude-desktop'
     return [{
       kind: 'mcpb', title: 'One-click install',
-      hint: `Download the file below and double click it. ${forClaude ? '' : 'Some apps need Node.js installed to run it. '}This file includes your application password, so keep it private.`,
+      hint: `Download the file below and double click it. ${forClaude ? '' : 'Some apps need Node.js installed to run it. '}This file includes your app password, so keep it private.`,
       button: forClaude ? 'Download for Claude' : 'Download .mcpb file',
       value: { ...site, bridgeSource: mcpbBridge },
     }]
@@ -261,7 +261,7 @@ function passwordBlocks(agent, params) {
     // server form as the manual fallback.
     return [{
       kind: 'download', title: 'One-click install',
-      hint: 'This file includes your application password, so keep it private.',
+      hint: 'This file includes your app password, so keep it private.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
       steps: chatgptPluginSteps(),
@@ -1443,7 +1443,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
             <KeyRound className="w-6 h-6 text-indigo-500" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-gray-900">Generate an application password</h2>
+            <h2 className="text-xl font-bold text-gray-900">Generate an app password</h2>
             <p className="text-base text-gray-500 mt-0.5">A WordPress credential scoped to your account.</p>
           </div>
         </div>
@@ -1497,7 +1497,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
       </div>
 
       <div className="space-y-2">
-        <label className="block text-base font-medium text-gray-700">Application password</label>
+        <label className="block text-base font-medium text-gray-700">App password</label>
         <input
           type="text"
           value={existingPw}
@@ -1535,7 +1535,7 @@ const AUTH_METHODS = [
   },
   {
     id: 'password',
-    label: 'Application password',
+    label: 'App password',
     Icon: KeyRound,
     description: 'Creates a WordPress password just for this agent, which you can revoke anytime.',
   },
@@ -1594,7 +1594,7 @@ function Prerequisites({ items, onUsePassword }) {
                 onClick={onUsePassword}
                 className="flex-shrink-0 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-50 transition-colors"
               >
-                Use application password
+                Use app password
               </button>
             )}
           </li>

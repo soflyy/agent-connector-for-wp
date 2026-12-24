@@ -145,7 +145,7 @@ test('failures come back as errors for the request', { timeout: 10000 }, async (
     assert.equal(id, 9)
     return error.message
   }
-  assert.match(await failure('rejected'), /rejected the application password/)
+  assert.match(await failure('rejected'), /rejected the app password/)
   assert.match(await failure('moved'), /redirects its MCP address to https:\/\/example\.com\/mcp/)
   assert.match(await failure('html'), /HTTP 500/)
   assert.match(await failure('empty'), /no MCP reply/)

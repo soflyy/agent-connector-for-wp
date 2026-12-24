@@ -118,7 +118,7 @@ async function deliver(msg) {
   if (answered || (res.ok && !isRequest(msg))) return
   const location = res.headers.get('location')
   throw new Error(
-    res.status === 401 ? 'The site rejected the application password. Download a new file from Agent Connector and install it again.'
+    res.status === 401 ? 'The site rejected the app password. Download a new file from Agent Connector and install it again.'
       : location ? `The site redirects its MCP address to ${location}. Download a new file from Agent Connector at the site's current address.`
       : detail || `The site answered with HTTP ${res.status} and no MCP reply.`
   )

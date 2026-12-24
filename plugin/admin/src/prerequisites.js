@@ -24,7 +24,7 @@ function oauthItems({ agent, serverUrl, isLocal, status }) {
     items.push(isLocal ? {
       title: 'Put your site online',
       detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
-      passwordDetail: `${agent.label} can't sign in to a site on your own computer or network. An application password works here.`,
+      passwordDetail: `${agent.label} can't sign in to a site on your own computer or network. An app password works here.`,
     } : { met: true, title: 'Your site is online' })
   }
   // The plugin keeps OAuth off on a public site without HTTPS, and some agents
