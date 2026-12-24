@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Plug, ArrowLeft, ArrowRight, ExternalLink, RefreshCw,
-  AlertTriangle, Terminal, FileCode, Link, MessageSquare, Copy, Check, KeyRound, Lock, Sparkles, Eye, EyeOff, Play, Settings, ShieldCheck,
+  AlertTriangle, CircleAlert, CircleCheck, Terminal, FileCode, Link, MessageSquare, Copy, Check, KeyRound, Lock, Sparkles, Eye, EyeOff, Play, Settings, ShieldCheck,
   Bot, SquareTerminal, Bird, Pi, Search, ChevronDown, ChevronRight, Package, Download, LayoutTemplate, UserRound, LayoutGrid,
 } from 'lucide-react'
 import { SiOpenai, SiGooglegemini, SiWindsurf, SiZedindustries } from 'react-icons/si'
@@ -11,6 +11,7 @@ import { api, initial, DEMO_URL } from '../api'
 import { basicAuth, downloadMcpb } from '../mcpb'
 import mcpbBridge from '../mcpbBridge.js?raw'
 import { downloadChatgptPlugin } from '../chatgptPlugin'
+import { prerequisites } from '../prerequisites'
 import { claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
 
@@ -72,7 +73,7 @@ const AGENTS = [
   { id: 'cursor',         label: 'Cursor',          Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f3e8ff', fg: '#7c3aed', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#e6fbf4', fg: '#0d9488', cli: true, videoUrl: '', oauthVideoUrl: '' },
@@ -1449,34 +1450,6 @@ function AppPasswordFlow({ selectedAgent, status }) {
           </div>
         </div>
 
-        {!status.pwAvailable && (
-          <div className="flex items-start gap-2.5 p-4 bg-red-50 border border-red-200 rounded-xl text-base text-red-700">
-            <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" />
-            <span>
-              {status.pwUnavailableReason === 'disabled' || status.pwUnavailableReason === 'disabled_for_user'
-                ? (
-                  status.pwUnavailablePlugin
-                    ? <>Application passwords are disabled by the <strong>{status.pwUnavailablePlugin}</strong> plugin.
-                        {status.pwUnavailableReason === 'disabled_for_user'
-                          ? ' It allows them for other users, but not for your account.'
-                          : ' Disable that restriction (or exclude this site) to generate one.'}
-                      </>
-                    : <>Application passwords are disabled on this site by a plugin or theme, not by HTTPS or the
-                        environment type. Check your security plugins for an "Application Passwords" or "REST API"
-                        restriction and disable it for this site.</>
-                )
-                : <>Application passwords need HTTPS on this site. When{' '}
-                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> is not set, WordPress treats the
-                    site as production and only allows them over HTTPS. Enable HTTPS to generate one. If this
-                    is a local development site, you can instead set{' '}
-                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> to{' '}
-                    <code className="font-mono">local</code> in <code className="font-mono">wp-config.php</code>.
-                  </>
-              }
-            </span>
-          </div>
-        )}
-
         <div className="space-y-2">
           <label className="block text-base font-medium text-gray-700">Password name</label>
           <input
@@ -1571,8 +1544,8 @@ const AUTH_METHODS = [
 ]
 
 // `recommended` is the id of the method to badge, or null when neither can
-// work here. Why OAuth may not work is explained by the warning shown inside
-// the OAuth tab, not on the picker.
+// work here. What's missing is explained by the Prerequisites card below the
+// picker, not on the picker.
 function MethodPicker({ method, onSelect, recommended }) {
   return (
     <div className="grid sm:grid-cols-2 gap-4">
@@ -1609,23 +1582,41 @@ function MethodPicker({ method, onSelect, recommended }) {
   )
 }
 
+// What's left to fix before connecting. Shown only while something is.
+function Prerequisites({ items, onUsePassword }) {
+  if (!items.length) return null
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <h2 className="px-6 pt-5 pb-3.5 text-sm font-semibold text-gray-900">Before you connect</h2>
+      <ul>
+        {items.map((item) => (
+          <li key={item.title} className="flex flex-wrap items-center gap-3 px-6 py-4 border-t border-gray-100">
+            <div className="flex flex-1 items-start gap-3" style={{ minWidth: '16rem' }}>
+              {item.met
+                ? <CircleCheck className="w-5 h-5 mt-0.5 flex-shrink-0 text-green-600" aria-label="Done" />
+                : <CircleAlert className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" aria-label="To do" />}
+              <div className="flex-1 min-w-0">
+                <p className={`text-base font-medium ${item.met ? 'text-gray-500' : 'text-gray-900'}`}>{item.title}</p>
+                {item.detail && <p className="mt-0.5 text-sm text-gray-500" style={{ textWrap: 'pretty' }}>{item.detail}</p>}
+              </div>
+            </div>
+            {item.offerPassword && (
+              <button
+                onClick={onUsePassword}
+                className="flex-shrink-0 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                Use Application Password
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function GenerateStep({ selectedAgent, status, onBack }) {
   const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
-
-  // OAuth is the default. On a local site a hosted agent can't complete the
-  // sign-in, so the application password leads instead and OAuth is flagged as
-  // possibly not working, though it stays selectable. A CLI agent runs on this
-  // machine, so localhost resolves for it and none of that applies.
-  const localCaveat = isLocalEnvironment() && ! agentMeta.cli
-
-  // Some agents' OAuth connectors only accept https:// URLs, so on an http://
-  // site OAuth can't work there at all.
-  const needsHttps = !!agentMeta.httpsOnly && /^http:\/\//i.test(initial.serverUrl)
-
-  // On a non-local site without HTTPS the plugin keeps its OAuth endpoints
-  // offline, whichever agent is connecting.
-  const oauthBlocked = needsHttps || !status.oauthTransportAllowed
-  const oauthCaveat = oauthBlocked || localCaveat
 
   // An agent the OAuth flow can't serve (the .mcpb entry) goes straight to
   // the application password, with no method picker.
@@ -1635,7 +1626,14 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // Only point people at the application password when it would work: over
   // plain HTTP WordPress usually blocks it too, and HTTPS is the only way out.
   const canUsePassword = !oauthOnly && status.pwAvailable
-  const recommended = !oauthCaveat ? 'oauth' : canUsePassword ? 'password' : null
+
+  // OAuth is the default. Where it can't work (say, a hosted agent and a local
+  // site), the application password leads instead, though OAuth stays
+  // selectable: being local is only a guess.
+  const missingFor = (m) => prerequisites(m, {
+    agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status,
+  })
+  const recommended = !missingFor('oauth').length ? 'oauth' : canUsePassword ? 'password' : null
   const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
@@ -1658,39 +1656,12 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         </div>
       )}
 
-      {method === 'oauth' ? (
-        <div className="space-y-4">
-          {localCaveat && (
-            <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
-              <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
-              <span>
-                This looks like a site on your own computer or network. OAuth only works when{' '}
-                {agentMeta.label} can open your site online.{' '}
-                {canUsePassword
-                  ? 'Choose Application Password above, or connect your live site.'
-                  : 'Connect your live site instead.'}
-              </span>
-            </div>
-          )}
-          {oauthBlocked && (
-            <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
-              <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
-              <span>
-                {needsHttps
-                  ? <>{agentMeta.label} only accepts <code>https://</code> server URLs, and this site uses{' '}
-                      <code>http://</code>.</>
-                  : <>OAuth sign-in requires HTTPS, and WordPress doesn't detect it on this site.</>}{' '}
-                {canUsePassword
-                  ? 'Use an application password instead, or serve the site over HTTPS.'
-                  : 'Enable HTTPS on this site, then come back to this page to connect.'}
-              </span>
-            </div>
-          )}
-          <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
-        </div>
-      ) : (
-        <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
-      )}
+      <div className="space-y-4">
+        <Prerequisites items={missingFor(method)} onUsePassword={() => setMethod('password')} />
+        {method === 'oauth'
+          ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
+          : <AppPasswordFlow selectedAgent={selectedAgent} status={status} />}
+      </div>
     </div>
   )
 }
