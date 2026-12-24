@@ -221,6 +221,15 @@ final class Token {
 			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
 		}
 
+		// A pair issued before families existed has none. Give it one now and
+		// pass it on, so a later replay of this refresh token still finds the
+		// line that descends from it.
+		$family_id = (string) ( $token_row['family_id'] ?? '' );
+		if ( '' === $family_id ) {
+			$family_id = bin2hex( random_bytes( 16 ) );
+			Db::set_token_family( (int) $token_row['id'], $family_id );
+		}
+
 		$new_tokens = Db::insert_token(
 			array(
 				'client_id'  => $client_id,
@@ -232,7 +241,7 @@ final class Token {
 				'granted_at' => (string) ( $token_row['granted_at'] ?? '' ),
 				// Stay in the same family, so a replay of any earlier refresh
 				// token in this line can end all of it.
-				'family_id'  => (string) ( $token_row['family_id'] ?? '' ),
+				'family_id'  => $family_id,
 			)
 		);
 

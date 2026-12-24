@@ -652,6 +652,28 @@ final class Db {
 	}
 
 	/**
+	 * Put a token pair that has no family into one (see insert_token()).
+	 *
+	 * Only for pairs issued before the family_id column existed.
+	 *
+	 * @param int    $id        Token row ID.
+	 * @param string $family_id The family to assign.
+	 */
+	public static function set_token_family( int $id, string $family_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET family_id = %s WHERE id = %d AND family_id IS NULL',
+				self::table_tokens(),
+				$family_id,
+				$id
+			)
+		);
+	}
+
+	/**
 	 * Revoke every live token pair descended from one authorization.
 	 *
 	 * Invoked when a refresh token that was already rotated away is presented
