@@ -1541,10 +1541,8 @@ const AUTH_METHODS = [
   },
 ]
 
-// Tabs that switch everything below them. `recommended` is the id of the
-// method to mark, or null when neither can work here (the Prerequisites card
-// says why).
-function MethodPicker({ method, onSelect, recommended }) {
+// Tabs that switch everything below them.
+function MethodPicker({ method, onSelect }) {
   return (
     <div className="space-y-3">
       <div role="group" aria-label="How to connect" className="flex gap-1 p-1 rounded-xl bg-gray-200">
@@ -1556,15 +1554,12 @@ function MethodPicker({ method, onSelect, recommended }) {
               onClick={() => onSelect(id)}
               aria-pressed={isSelected}
               className={[
-                'flex flex-1 flex-wrap items-center justify-center gap-x-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors',
+                'flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors',
                 isSelected ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900',
               ].join(' ')}
             >
-              <span className="flex items-center gap-2">
-                <Icon className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
-                {label}
-              </span>
-              {id === recommended && <span className="text-xs font-medium text-green-700">Recommended</span>}
+              <Icon className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
+              {label}
             </button>
           )
         })}
@@ -1625,8 +1620,8 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // site), the application password leads instead, though OAuth stays
   // selectable: being local is only a guess.
   const site = { agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status }
-  const recommended = !prerequisites('oauth', site).length ? 'oauth' : canUsePassword ? 'password' : null
-  const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
+  const oauthWorks = !prerequisites('oauth', site).length
+  const [method, setMethod] = useState(passwordOnly || (!oauthWorks && canUsePassword) ? 'password' : 'oauth')
 
   const hasPicker = !passwordOnly && !oauthOnly
 
@@ -1643,7 +1638,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         Connect <span style={{ color: agentMeta.fg }}>{agentMeta.label}</span>
       </h1>
 
-      {hasPicker && <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />}
+      {hasPicker && <MethodPicker method={method} onSelect={setMethod} />}
 
       <div className="space-y-4">
         <Prerequisites items={prerequisites(method, site)} onUsePassword={() => setMethod('password')} />
