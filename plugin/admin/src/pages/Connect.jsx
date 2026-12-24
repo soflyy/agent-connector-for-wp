@@ -361,7 +361,9 @@ function buildOAuth(serverName, serverUrl) {
   const serverNameHtml = escapeHtml(serverName)
 
   // Blocks for clients configured by pasting the URL: it's shown at the top
-  // and again inside the step that says to paste it (`copy`).
+  // and again inside the step that says to paste it (`copy`). Clients with a
+  // one-click install only need it for the manual route, so there it goes
+  // with the video (`videoCopy`).
   const guide = { kind: 'url', title: 'MCP Server URL', value: serverUrl }
   const withUrl = { copy: serverUrl }
 
@@ -394,17 +396,18 @@ function buildOAuth(serverName, serverUrl) {
   const perAgent = {
     // The video adds the connector by hand; the button opens the same dialog
     // with the name and URL already filled in.
-    'claude-desktop': [guide, {
+    'claude-desktop': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
       hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
       videoIsAlternative: true,
+      videoCopy: serverUrl,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
     // The same plugin as the application-password path, but pointing at the
     // site's endpoint: ChatGPT signs in over OAuth when it's installed. The
     // video adds the server by hand instead.
-    'chatgpt': [guide, {
+    'chatgpt': [{
       kind: 'download', title: 'One-click install',
       hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
       button: 'Download ChatGPT plugin',
@@ -417,6 +420,7 @@ function buildOAuth(serverName, serverUrl) {
         prompts: PLUGIN_PROMPTS,
       },
       videoIsAlternative: true,
+      videoCopy: serverUrl,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
@@ -453,13 +457,11 @@ function buildOAuth(serverName, serverUrl) {
     // The button opens Gemini's Connect to an MCP server dialog with the URL
     // already filled in; the video gets there by hand.
     'gemini': [{
-      ...guide,
-      hint: 'Gemini connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
-    }, {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Gemini',
-      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video.',
+      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video. Gemini connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
       value: geminiDeeplink,
       videoIsAlternative: true,
+      videoCopy: serverUrl,
       video: connectVideo('gemini-instructions.mp4', 'gemini/video-poster.webp', 'How to add your site to Gemini as a custom app'),
     }],
     'vscode-copilot': [{
@@ -1052,6 +1054,12 @@ function Block({ block }) {
             <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-white px-3 text-sm font-medium text-gray-500">or</span>
           )}
           <p className="text-sm font-medium text-gray-500">How to connect</p>
+          {block.videoCopy && (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-gray-900">MCP Server URL</p>
+              <UrlField value={block.videoCopy} />
+            </div>
+          )}
           <BlockVideo key={block.video.src} video={block.video} />
         </div>
       )}
