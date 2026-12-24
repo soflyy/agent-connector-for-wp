@@ -63,7 +63,7 @@ final class EventsPage {
 			return;
 		}
 
-		if ( ! current_user_can( Config::CAP ) ) {
+		if ( ! Config::has_admin_access() ) {
 			return;
 		}
 
@@ -92,7 +92,7 @@ final class EventsPage {
 	 * Top-level renderer: routes to the detail view (?event=ID) or the list.
 	 */
 	public function render_page(): void {
-		if ( ! current_user_can( Config::CAP ) ) {
+		if ( ! Config::has_admin_access() ) {
 			wp_die( esc_html__( 'You do not have permission to view this page.', 'agent-connector' ) );
 		}
 
