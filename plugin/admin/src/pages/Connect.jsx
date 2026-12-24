@@ -458,7 +458,7 @@ function buildOAuth(serverName, serverUrl) {
     // already filled in; the video gets there by hand.
     'gemini': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Gemini',
-      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video. Gemini connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
+      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video.',
       value: geminiDeeplink,
       videoIsAlternative: true,
       videoCopy: serverUrl,
