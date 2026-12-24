@@ -29,7 +29,11 @@ defined( 'ABSPATH' ) || exit;
  *     document among them) are bound by PKCE alone;
  *   - all secret comparisons go through hash_equals();
  *   - grant errors share one generic message to prevent state enumeration;
- *   - refresh tokens rotate: the old pair is revoked when a new one is issued.
+ *   - refresh tokens rotate: the old pair is revoked when a new one is issued,
+ *     with the same conditional-UPDATE claim as codes, so concurrent uses of
+ *     one refresh token cannot each start a line of their own;
+ *   - presenting a refresh token that was already rotated away revokes every
+ *     pair descended from that authorization (reuse means a copy leaked).
  */
 final class Token {
 
@@ -37,6 +41,19 @@ final class Token {
 	 * Generic error message per RFC 6749 to prevent state enumeration.
 	 */
 	private const GRANT_ERROR = 'The provided authorization grant is invalid, expired, or revoked.';
+
+	/**
+	 * Same, for the refresh grant.
+	 */
+	private const REFRESH_ERROR = 'The provided refresh token is invalid, expired, or revoked.';
+
+	/**
+	 * Seconds after a rotation during which the old refresh token turning up
+	 * again is put down to the client itself (a retry after a lost response,
+	 * two of its processes refreshing at once) and merely refused. Later than
+	 * this, it counts as reuse and ends the whole token family.
+	 */
+	private const REFRESH_REUSE_GRACE = 10;
 
 	/**
 	 * POST /token — dispatch by grant_type.
@@ -163,14 +180,14 @@ final class Token {
 		}
 
 		$refresh_hash = Db::hash_token( $refresh_token );
-		$token_row    = Db::get_token_by_refresh_hash( $refresh_hash );
+		$token_row    = Db::get_token_by_refresh_hash_any_state( $refresh_hash );
 
 		if ( null === $token_row ) {
-			return self::oauth_error( 'invalid_grant', 'The provided refresh token is invalid, expired, or revoked.' );
+			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
 		}
 
 		if ( ! hash_equals( (string) $token_row['client_id'], $client_id ) ) {
-			return self::oauth_error( 'invalid_grant', 'The provided refresh token is invalid, expired, or revoked.' );
+			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
 		}
 
 		$client_auth_error = self::authenticate_client( $request, $client_id );
@@ -178,8 +195,31 @@ final class Token {
 			return $client_auth_error;
 		}
 
-		// Rotate: revoke the old pair, then issue a new one.
-		Db::revoke_token_by_refresh_hash( $refresh_hash );
+		// A refresh token that was already rotated away (or revoked) is being
+		// presented again. Outside the short grace period that is reuse: a
+		// copy of it exists somewhere it shouldn't, and whoever used it first
+		// now holds the live pair. End the whole family so both parties are
+		// out and the client has to be authorized again.
+		if ( 1 === (int) $token_row['revoked'] ) {
+			// Empty on rows revoked before the column existed: no grace.
+			$revoked_at = (string) ( $token_row['revoked_at'] ?? '' );
+			$revoked_at = '' !== $revoked_at ? strtotime( $revoked_at . ' UTC' ) : false;
+			if ( false === $revoked_at || time() - $revoked_at > self::REFRESH_REUSE_GRACE ) {
+				Db::revoke_family( (string) ( $token_row['family_id'] ?? '' ) );
+			}
+			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
+		}
+
+		if ( strtotime( (string) $token_row['refresh_expires_at'] . ' UTC' ) <= time() ) {
+			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
+		}
+
+		// Rotate: claim the old pair, then issue a new one. The claim is a
+		// conditional UPDATE, so losing it means a concurrent request with the
+		// same refresh token got there first; only that one gets a new pair.
+		if ( ! Db::revoke_token_by_refresh_hash( $refresh_hash ) ) {
+			return self::oauth_error( 'invalid_grant', self::REFRESH_ERROR );
+		}
 
 		$new_tokens = Db::insert_token(
 			array(
@@ -190,6 +230,9 @@ final class Token {
 				// the admin UI can report when this connection began rather
 				// than when it last refreshed.
 				'granted_at' => (string) ( $token_row['granted_at'] ?? '' ),
+				// Stay in the same family, so a replay of any earlier refresh
+				// token in this line can end all of it.
+				'family_id'  => (string) ( $token_row['family_id'] ?? '' ),
 			)
 		);
 

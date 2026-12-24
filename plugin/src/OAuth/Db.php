@@ -36,7 +36,7 @@ final class Db {
 	 * Schema version stored in wp_options. Bump when the columns change so
 	 * existing installs run dbDelta again on next load.
 	 */
-	private const SCHEMA_VERSION = 3;
+	private const SCHEMA_VERSION = 4;
 
 	private const SCHEMA_VERSION_OPTION = 'agent_connector_for_wp_oauth_schema_version';
 
@@ -158,11 +158,14 @@ final class Db {
 			granted_at datetime DEFAULT NULL,
 			last_used_at datetime DEFAULT NULL,
 			last_ip varchar(100) DEFAULT NULL,
+			family_id varchar(32) DEFAULT NULL,
+			revoked_at datetime DEFAULT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY access_token_hash (access_token_hash),
 			UNIQUE KEY refresh_token_hash (refresh_token_hash),
 			KEY client_id (client_id),
-			KEY user_id (user_id)
+			KEY user_id (user_id),
+			KEY family_id (family_id)
 		) {$charset_collate};";
 
 		dbDelta( $sql_clients );
@@ -434,7 +437,7 @@ final class Db {
 	 * Insert a new access + refresh token pair.
 	 *
 	 * @param array<string,mixed> $data Token data: client_id, user_id, scope, and
-	 *                                  optionally granted_at (see below).
+	 *                                  optionally granted_at and family_id (see below).
 	 * @return array<string,mixed>|false Raw tokens + expires_in on success, false on failure.
 	 */
 	public static function insert_token( array $data ): array|false {
@@ -454,6 +457,17 @@ final class Db {
 			$granted_at = gmdate( 'Y-m-d H:i:s' );
 		}
 
+		// Every pair descended from one authorization shares a family: the
+		// caller passes it on when rotating, and a fresh authorization starts
+		// a new one. It is what lets a replayed refresh token take down the
+		// whole line it belongs to (see revoke_family()) without touching the
+		// client's other authorizations: a client identified by a metadata
+		// document has one client_id for every installation.
+		$family_id = (string) ( $data['family_id'] ?? '' );
+		if ( '' === $family_id ) {
+			$family_id = bin2hex( random_bytes( 16 ) );
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$inserted = $wpdb->insert(
 			self::table_tokens(),
@@ -466,8 +480,9 @@ final class Db {
 				'access_expires_at'  => gmdate( 'Y-m-d H:i:s', time() + self::ACCESS_TOKEN_TTL ),
 				'refresh_expires_at' => gmdate( 'Y-m-d H:i:s', time() + self::REFRESH_TOKEN_TTL ),
 				'granted_at'         => $granted_at,
+				'family_id'          => $family_id,
 			),
-			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' )
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s' )
 		);
 
 		if ( ! $inserted ) {
@@ -529,10 +544,35 @@ final class Db {
 	}
 
 	/**
+	 * Get a token row by refresh token hash whatever its state: live, revoked
+	 * or expired. The token endpoint needs the revoked ones too, to tell a
+	 * replayed refresh token from an unknown one.
+	 *
+	 * @param string $refresh_hash The hashed refresh token.
+	 * @return array<string,mixed>|null
+	 */
+	public static function get_token_by_refresh_hash_any_state( string $refresh_hash ): array|null {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE refresh_token_hash = %s',
+				self::table_tokens(),
+				$refresh_hash
+			),
+			ARRAY_A
+		);
+
+		return $row ? $row : null;
+	}
+
+	/**
 	 * Revoke a token pair by access token hash.
 	 *
 	 * @param string $access_hash The hashed access token.
-	 * @return bool True if a token was revoked.
+	 * @return bool True if this call revoked it; false if there was nothing
+	 *              live to revoke.
 	 */
 	public static function revoke_token_by_access_hash( string $access_hash ): bool {
 		global $wpdb;
@@ -540,10 +580,16 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->update(
 			self::table_tokens(),
-			array( 'revoked' => 1 ),
-			array( 'access_token_hash' => $access_hash ),
-			array( '%d' ),
-			array( '%s' )
+			array(
+				'revoked'    => 1,
+				'revoked_at' => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array(
+				'access_token_hash' => $access_hash,
+				'revoked'           => 0,
+			),
+			array( '%d', '%s' ),
+			array( '%s', '%d' )
 		);
 
 		return $updated > 0;
@@ -552,8 +598,14 @@ final class Db {
 	/**
 	 * Revoke a token pair by refresh token hash.
 	 *
+	 * The UPDATE is conditional on `revoked = 0` and the return value reports
+	 * rows-affected, so this doubles as the atomic claim for refresh rotation:
+	 * of N concurrent requests presenting one refresh token, exactly one gets
+	 * true (the same pattern as mark_code_used()).
+	 *
 	 * @param string $refresh_hash The hashed refresh token.
-	 * @return bool True if a token was revoked.
+	 * @return bool True if this call revoked it; false if it was already
+	 *              revoked (or unknown).
 	 */
 	public static function revoke_token_by_refresh_hash( string $refresh_hash ): bool {
 		global $wpdb;
@@ -561,10 +613,16 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->update(
 			self::table_tokens(),
-			array( 'revoked' => 1 ),
-			array( 'refresh_token_hash' => $refresh_hash ),
-			array( '%d' ),
-			array( '%s' )
+			array(
+				'revoked'    => 1,
+				'revoked_at' => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array(
+				'refresh_token_hash' => $refresh_hash,
+				'revoked'            => 0,
+			),
+			array( '%d', '%s' ),
+			array( '%s', '%d' )
 		);
 
 		return $updated > 0;
@@ -583,9 +641,41 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->query(
 			$wpdb->prepare(
-				'UPDATE %i SET revoked = 1 WHERE client_id = %s AND revoked = 0',
+				'UPDATE %i SET revoked = 1, revoked_at = %s WHERE client_id = %s AND revoked = 0',
 				self::table_tokens(),
+				gmdate( 'Y-m-d H:i:s' ),
 				$client_id
+			)
+		);
+
+		return (int) $updated;
+	}
+
+	/**
+	 * Revoke every live token pair descended from one authorization.
+	 *
+	 * Invoked when a refresh token that was already rotated away is presented
+	 * again: either the client or a thief is holding a stale copy, and the
+	 * server cannot tell which, so the whole line is ended and the client has
+	 * to be authorized again (OAuth 2.1 §4.3.1, RFC 9700 §4.14.2).
+	 *
+	 * @param string $family_id The family (see insert_token()).
+	 * @return int Number of tokens revoked.
+	 */
+	public static function revoke_family( string $family_id ): int {
+		global $wpdb;
+
+		if ( '' === $family_id ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET revoked = 1, revoked_at = %s WHERE family_id = %s AND revoked = 0',
+				self::table_tokens(),
+				gmdate( 'Y-m-d H:i:s' ),
+				$family_id
 			)
 		);
 
@@ -854,8 +944,11 @@ final class Db {
 	 *
 	 * Refresh rotation revokes a row and writes a replacement on every refresh,
 	 * so without this the table grows by a row per hour per connected client,
-	 * forever. Revoked rows are kept for a day so a compromise is still
-	 * visible in the table shortly after it happens.
+	 * forever. Revoked rows are kept for a day after they were revoked, so a
+	 * compromise is still visible in the table shortly after it happens and
+	 * a rotated refresh token that is presented again is still recognized
+	 * (see Token::handle_refresh_token()). Rows revoked before revoked_at
+	 * existed fall back to created_at.
 	 *
 	 * @return int Number of rows deleted.
 	 */
@@ -865,7 +958,7 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$deleted = $wpdb->query(
 			$wpdb->prepare(
-				'DELETE FROM %i WHERE refresh_expires_at < %s OR ( revoked = 1 AND created_at < %s )',
+				'DELETE FROM %i WHERE refresh_expires_at < %s OR ( revoked = 1 AND COALESCE( revoked_at, created_at ) < %s )',
 				self::table_tokens(),
 				gmdate( 'Y-m-d H:i:s' ),
 				gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS )
