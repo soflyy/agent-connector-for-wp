@@ -2,6 +2,7 @@
 // Returns [{ met, title, detail, offerPassword }], unmet ones first, or an
 // empty list when nothing is missing: met items only give context to the rest.
 
+const HTTPS = 'Turn on HTTPS'
 const isHttps = (url) => /^https:/i.test(url)
 
 export function prerequisites(method, { agent, serverUrl, isLocal, canUsePassword, status }) {
@@ -15,6 +16,22 @@ export function prerequisites(method, { agent, serverUrl, isLocal, canUsePasswor
     unmet[0] = { ...unmet[0], detail: unmet[0].passwordDetail || unmet[0].detail, offerPassword: true }
   }
   return [...unmet, ...items.filter((item) => item.met)]
+}
+
+// Splits what's missing in two for the method tabs: `shared` blocks both
+// methods, so it goes above the tabs, alone until it's fixed; `own` is only
+// about the selected one.
+export function prerequisitesByScope(method, params) {
+  const own = prerequisites(method, params)
+  const needsHttps = (m) => prerequisites(m, params).some((item) => !item.met && item.title === HTTPS)
+  if (!needsHttps('oauth') || !needsHttps('password')) return { shared: [], own }
+  return {
+    shared: [{
+      title: HTTPS,
+      detail: 'Both ways to connect need it. On a local development site, you can set WP_ENVIRONMENT_TYPE to local in wp-config.php instead.',
+    }],
+    own: [],
+  }
 }
 
 function oauthItems({ agent, serverUrl, isLocal, status }) {
@@ -31,7 +48,7 @@ function oauthItems({ agent, serverUrl, isLocal, status }) {
   // refuse http:// URLs anywhere.
   if (!status.oauthTransportAllowed || (agent.httpsOnly && !isHttps(serverUrl))) {
     items.push({
-      title: 'Turn on HTTPS',
+      title: HTTPS,
       detail: isHttps(serverUrl)
         ? 'WordPress doesn\'t detect HTTPS on this site. Fix that, then come back to this page.'
         : 'This site uses http://. Switch it to https://, then come back to this page.',
@@ -47,7 +64,7 @@ function passwordItems({ serverUrl, status }) {
   const disabled = reason === 'disabled' || reason === 'disabled_for_user'
   if (!pwAvailable && !disabled) {
     return [{
-      title: 'Turn on HTTPS',
+      title: HTTPS,
       detail: 'WordPress only allows application passwords over HTTPS. On a local development site, you can set WP_ENVIRONMENT_TYPE to local in wp-config.php instead.',
     }]
   }

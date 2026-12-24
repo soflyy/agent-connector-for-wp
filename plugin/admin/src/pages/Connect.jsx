@@ -11,7 +11,7 @@ import { api, initial, DEMO_URL } from '../api'
 import { basicAuth, downloadMcpb } from '../mcpb'
 import mcpbBridge from '../mcpbBridge.js?raw'
 import { downloadChatgptPlugin } from '../chatgptPlugin'
-import { prerequisites } from '../prerequisites'
+import { prerequisites, prerequisitesByScope } from '../prerequisites'
 import { claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
 
@@ -1533,51 +1533,47 @@ const AUTH_METHODS = [
     id: 'oauth',
     label: 'OAuth',
     Icon: ShieldCheck,
-    description: 'Sign in and approve access. No password needed.',
+    description: 'Sign in to WordPress and approve access. There\'s no password to copy.',
   },
   {
     id: 'password',
-    label: 'Application Password',
+    label: 'Application password',
     Icon: KeyRound,
-    description: 'Use a WordPress application password.',
+    description: 'Creates a WordPress password just for this agent, which you can revoke anytime.',
   },
 ]
 
-// `recommended` is the id of the method to badge, or null when neither can
-// work here. What's missing is explained by the Prerequisites card below the
-// picker, not on the picker.
+// Tabs that switch everything below them. `recommended` is the id of the
+// method to mark, or null when neither can work here (the Prerequisites card
+// says why).
 function MethodPicker({ method, onSelect, recommended }) {
   return (
-    <div className="grid sm:grid-cols-2 gap-4">
-      {AUTH_METHODS.map(({ id, label, Icon, description }) => {
-        const isSelected = method === id
-        const isRecommended = id === recommended
-        return (
-          <button
-            key={id}
-            onClick={() => onSelect(id)}
-            className={[
-              'flex flex-col items-start gap-2 p-5 rounded-2xl border-2 text-left transition-all',
-              isSelected
-                ? 'border-indigo-500 bg-indigo-50 shadow-md'
-                : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm',
-            ].join(' ')}
-          >
-            <div className="flex items-center gap-2 flex-wrap">
-              <Icon className={`w-5 h-5 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
-              <span className={`text-base font-semibold ${isSelected ? 'text-indigo-700' : 'text-gray-800'}`}>
+    <div className="space-y-3">
+      <div role="group" aria-label="How to connect" className="flex gap-1 p-1 rounded-xl bg-gray-200">
+        {AUTH_METHODS.map(({ id, label, Icon }) => {
+          const isSelected = method === id
+          return (
+            <button
+              key={id}
+              onClick={() => onSelect(id)}
+              aria-pressed={isSelected}
+              className={[
+                'flex flex-1 flex-wrap items-center justify-center gap-x-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors',
+                isSelected ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900',
+              ].join(' ')}
+            >
+              <span className="flex items-center gap-2">
+                <Icon className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
                 {label}
               </span>
-              {isRecommended && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-semibold uppercase tracking-wide">
-                  <Sparkles className="w-3 h-3" /> Recommended
-                </span>
-              )}
-            </div>
-            <span className={`text-sm ${isSelected ? 'text-indigo-900/70' : 'text-gray-500'}`}>{description}</span>
-          </button>
-        )
-      })}
+              {id === recommended && <span className="text-xs font-medium text-green-700">Recommended</span>}
+            </button>
+          )
+        })}
+      </div>
+      <p className="px-1 text-sm text-gray-500" style={{ textWrap: 'pretty' }}>
+        {AUTH_METHODS.find(({ id }) => id === method).description}
+      </p>
     </div>
   )
 }
@@ -1605,7 +1601,7 @@ function Prerequisites({ items, onUsePassword }) {
                 onClick={onUsePassword}
                 className="flex-shrink-0 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-50 transition-colors"
               >
-                Use Application Password
+                Use application password
               </button>
             )}
           </li>
@@ -1630,11 +1626,12 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // OAuth is the default. Where it can't work (say, a hosted agent and a local
   // site), the application password leads instead, though OAuth stays
   // selectable: being local is only a guess.
-  const missingFor = (m) => prerequisites(m, {
-    agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status,
-  })
-  const recommended = !missingFor('oauth').length ? 'oauth' : canUsePassword ? 'password' : null
+  const site = { agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status }
+  const recommended = !prerequisites('oauth', site).length ? 'oauth' : canUsePassword ? 'password' : null
   const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
+
+  const hasPicker = !passwordOnly && !oauthOnly
+  const missing = hasPicker ? prerequisitesByScope(method, site) : { shared: [], own: prerequisites(method, site) }
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
 
@@ -1649,15 +1646,12 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         Connect <span style={{ color: agentMeta.fg }}>{agentMeta.label}</span>
       </h1>
 
-      {!passwordOnly && !oauthOnly && (
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold text-gray-900">How do you want to authenticate?</h2>
-          <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />
-        </div>
-      )}
+      <Prerequisites items={missing.shared} />
+
+      {hasPicker && <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />}
 
       <div className="space-y-4">
-        <Prerequisites items={missingFor(method)} onUsePassword={() => setMethod('password')} />
+        <Prerequisites items={missing.own} onUsePassword={() => setMethod('password')} />
         {method === 'oauth'
           ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
           : <AppPasswordFlow selectedAgent={selectedAgent} status={status} />}
