@@ -1555,7 +1555,7 @@ function MethodPicker({ method, onSelect }) {
               onClick={() => onSelect(id)}
               aria-pressed={isSelected}
               className={[
-                'flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors',
+                'flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold',
                 isSelected ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900',
               ].join(' ')}
             >
