@@ -8,6 +8,11 @@
 const { MCP_URL, MCP_AUTHORIZATION } = process.env
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion'
 
+// How long the site gets to start answering. It answers a tool call once the
+// tool has finished, so this is also the longest a tool can run. Longer than
+// the 100 seconds after which Cloudflare gives up on a site.
+const TIMEOUT_MS = Number(process.env.MCP_TIMEOUT_MS) || 120_000
+
 let initialize = null // the client's initialize request, to renew the session with
 let session = null
 let version = null
@@ -39,8 +44,14 @@ function post(msg) {
     if (session) headers['Mcp-Session-Id'] = session
     if (version) headers['MCP-Protocol-Version'] = version
   }
+  // The timer stops once the answer starts: a stream may then stay open for
+  // as long as the site keeps sending.
+  const waiting = new AbortController()
+  const seconds = Math.round(TIMEOUT_MS / 1000)
+  const timer = setTimeout(() => waiting.abort(new Error(`The site didn't answer within ${seconds} seconds.`)), TIMEOUT_MS)
   // Redirects aren't followed: a redirected POST becomes a GET.
-  return fetch(MCP_URL, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual' })
+  return fetch(MCP_URL, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual', signal: waiting.signal })
+    .finally(() => clearTimeout(timer))
 }
 
 // The JSON-RPC messages in a response, whether it's plain JSON or a stream.

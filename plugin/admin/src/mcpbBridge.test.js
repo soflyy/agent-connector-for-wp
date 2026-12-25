@@ -16,7 +16,7 @@ const password = 'abcd EFGH'
 // Installs the bundle's files in a folder outside this package (whose
 // "type": "module" would change how index.js runs) and starts it from the
 // manifest, like Claude Desktop does.
-async function start(t, handler) {
+async function start(t, handler, env = {}) {
   const requests = []
   const server = createServer(async (req, res) => {
     let body = ''
@@ -43,7 +43,7 @@ async function start(t, handler) {
   const script = join(dir, 'index.js')
   await writeFile(script, files[entry])
 
-  const child = spawn(process.execPath, [script], { env: { ...process.env, ...config.env }, stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, [script], { env: { ...process.env, ...config.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   t.after(async () => {
     child.kill()
@@ -157,6 +157,30 @@ test('failures come back as errors for the request', { timeout: 10000 }, async (
   server.closeAllConnections()
   await new Promise((r) => server.close(r))
   assert.match(await failure('offline'), /Couldn't reach .*ECONNREFUSED/)
+})
+
+test('gives up on a site that never answers, and carries on', { timeout: 10000 }, async (t) => {
+  const { send, next } = await start(t, ({ msg, res, result }) => {
+    if (msg.method === 'initialize') return result({ protocolVersion: VERSION }, { 'Mcp-Session-Id': 's1' })
+    if (msg.method === 'notifications/initialized') return res.writeHead(202).end()
+    if (msg.params?.name === 'hang') return
+    // An answer that starts in time may take longer than the limit to finish.
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(': started\n\n')
+    setTimeout(() => res.end(`data: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { slow: true } })}\n\n`), 900)
+  }, { MCP_TIMEOUT_MS: '300' })
+  send(init)
+  await next()
+  send({ method: 'notifications/initialized' })
+
+  const started = Date.now()
+  send({ id: 1, method: 'tools/call', params: { name: 'hang' } })
+  const reply = await next()
+  assert.deepEqual(reply, { jsonrpc: '2.0', id: 1, error: { code: -32000, message: "The site didn't answer within 0 seconds." } })
+  assert.ok(Date.now() - started < 2000)
+
+  send({ id: 2, method: 'tools/call', params: { name: 'slow' } })
+  assert.deepEqual(await next(), { jsonrpc: '2.0', id: 2, result: { slow: true } })
 })
 
 test('exits when the app closes it', { timeout: 10000 }, async (t) => {
