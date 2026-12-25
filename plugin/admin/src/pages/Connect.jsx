@@ -381,17 +381,10 @@ function buildOAuth(serverName, serverUrl) {
       videoCopy: serverUrl,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
-    // The same plugin as the application-password path, but pointing at the
-    // site's endpoint: ChatGPT signs in over OAuth when it's installed. The
-    // video adds the server by hand instead.
+    // The video adds the server by hand, with the URL from here. The plugin
+    // is for the application password, which would otherwise be typed in.
     'chatgpt': [{
-      kind: 'download', title: 'One-click install',
-      hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
-      button: 'Download ChatGPT plugin',
-      download: downloadChatgptPlugin,
-      value: sitePlugin({ serverName, serverUrl }),
-      videoIsAlternative: true,
-      videoCopy: serverUrl,
+      ...guide,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
