@@ -8,6 +8,7 @@ const site = {
   serverUrl: 'http://localhost:10040/wp-json/mcp/mcp-adapter-default-server',
   siteName: 'Lume Studio',
   username: 'test-user',
+  password: 'test-only',
   prompts: ['Build a landing page and save it as a draft.'],
 }
 
@@ -36,21 +37,11 @@ test('application-password export connects directly with a Basic auth header', (
   }
 })
 
-test('OAuth export remains native HTTP with no embedded credentials', () => {
-  for (const password of [undefined, '']) {
-    const serverUrl = 'https://example.com/wp-json/mcp/mcp-adapter-default-server'
-    const { server } = readPackage({ ...site, serverUrl, password })
-    assert.deepEqual(server, { type: 'http', url: serverUrl })
-  }
-})
-
 test('default prompt is never cut: one over the host limit is skipped', () => {
-  for (const password of [undefined, 'test-only']) {
-    const { manifest } = readPackage({ ...site, password, prompts: ['x'.repeat(129), 'y'.repeat(128)] })
-    assert.equal(manifest.interface.defaultPrompt, 'y'.repeat(128))
-    const long = readPackage({ ...site, password, prompts: ['x'.repeat(129)] }).manifest
-    assert.equal(Object.hasOwn(long.interface, 'defaultPrompt'), false)
-  }
+  const { manifest } = readPackage({ ...site, prompts: ['x'.repeat(129), 'y'.repeat(128)] })
+  assert.equal(manifest.interface.defaultPrompt, 'y'.repeat(128))
+  const long = readPackage({ ...site, prompts: ['x'.repeat(129)] }).manifest
+  assert.equal(Object.hasOwn(long.interface, 'defaultPrompt'), false)
 })
 
 test('missing prompts do not create an invalid native default prompt', () => {
@@ -58,14 +49,12 @@ test('missing prompts do not create an invalid native default prompt', () => {
   assert.equal(Object.hasOwn(manifest.interface, 'defaultPrompt'), false)
 })
 
-test('each download has a higher version than earlier ones, for both sign-in methods', (t) => {
+test('each download has a higher version than earlier ones', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
   const patch = (version) => Number(version.match(/^1\.0\.(\d+)$/)[1])
   assert.ok(patch(bundleVersion()) > 1)
-  for (const password of [undefined, 'test-only']) {
-    const first = readPackage({ ...site, password }).manifest.version
-    t.mock.timers.tick(1000)
-    const second = readPackage({ ...site, password }).manifest.version
-    assert.ok(patch(second) > patch(first))
-  }
+  const first = readPackage(site).manifest.version
+  t.mock.timers.tick(1000)
+  const second = readPackage(site).manifest.version
+  assert.ok(patch(second) > patch(first))
 })

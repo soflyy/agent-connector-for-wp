@@ -1,8 +1,9 @@
 // ─── ChatGPT plugin (.zip) builder ───────────────────────────────────────────
 //
-// Uses Codex's native layout (.codex-plugin/plugin.json + .mcp.json) for both
-// sign-in methods, and both connect straight to the site over HTTP. Password
-// ZIPs embed the credential; OAuth ZIPs hold none. Built client-side.
+// Uses Codex's native layout (.codex-plugin/plugin.json + .mcp.json) and
+// connects straight to the site over HTTP, with the application password
+// inside. OAuth needs no plugin: the site's URL is all ChatGPT asks for.
+// Built client-side.
 
 import JSZip from 'jszip'
 import { WEBSITE, basicAuth, buildIcon, bundleVersion, saveFile } from './mcpb.js'
@@ -50,7 +51,7 @@ export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, 
   const server = {
     type: 'http',
     url: serverUrl,
-    ...(password ? { http_headers: { Authorization: basicAuth(username, password) } } : {}),
+    http_headers: { Authorization: basicAuth(username, password) },
   }
 
   // ChatGPT allows 128 characters. Use the first prompt that fits, never a cut one.
