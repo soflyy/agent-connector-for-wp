@@ -298,11 +298,11 @@ const PLUGIN_PROMPTS = FIRST_PROMPT_STEP.prompts.map((p) => p.task)
 // Screenshots of this plugin's own consent page are drawn inside a browser
 // window, so they read as "what your browser will show" rather than as part
 // of this dashboard.
-function shot(key, html, alt, extra = {}) {
+function shot(key, html, alt) {
   const path = STEP_SCREENSHOTS[key]
-  if (!path) return { html, ...extra }
+  if (!path) return { html }
   const browserUrl = key.endsWith('/authorize') ? 'mysite.com/wp-json/acfw-auth/v1/authorize' : null
-  return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl }, ...extra }
+  return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl } }
 }
 
 // Escape text for the step strings, which are rendered as HTML.
@@ -333,12 +333,11 @@ function buildOAuth(serverName, serverUrl) {
   // The step text below is rendered as HTML, so the name goes in escaped.
   const serverNameHtml = escapeHtml(serverName)
 
-  // Blocks for clients configured by pasting the URL: it's shown at the top
-  // and again inside the step that says to paste it (`copy`). Clients with a
-  // one-click install only need it for the manual route, so there it goes
-  // with the video (`videoCopy`).
+  // Blocks for clients configured by pasting the URL: it's shown once, at
+  // the top, and the steps refer to it. Clients with a one-click install only
+  // need it for the manual route, so there it goes with the video
+  // (`videoCopy`).
   const guide = { kind: 'url', title: 'MCP Server URL', value: serverUrl }
-  const withUrl = { copy: serverUrl }
 
   // `--transport http` is Streamable HTTP. `login` runs the OAuth sign-in up
   // front, so the first tool call just works instead of stopping to
@@ -435,7 +434,7 @@ function buildOAuth(serverName, serverUrl) {
       ...guide, manual: true,
       steps: [
         shot('vscode/add-server', 'Open the Command Palette and run <strong>MCP: Add Server</strong>', 'MCP: Add Server'),
-        shot('vscode/http', `Choose <strong>HTTP</strong>, paste the MCP Server URL, and name it <code>${serverNameHtml}</code>`, 'Server URL prompt', withUrl),
+        shot('vscode/http', `Choose <strong>HTTP</strong>, paste the MCP Server URL, and name it <code>${serverNameHtml}</code>`, 'Server URL prompt'),
         'Choose <strong>Global</strong> to use it in every workspace, then allow the sign-in as above',
       ],
     }],
@@ -443,7 +442,7 @@ function buildOAuth(serverName, serverUrl) {
       ...guide,
       steps: [
         shot('cline/customize', 'In the Cline panel, click <strong>Customize</strong> (the wrench), then the <strong>MCP</strong> tab', 'Customize → MCP'),
-        shot('cline/add', `Click <strong>Add Remote Server</strong>, name it <code>${serverNameHtml}</code>, paste the MCP Server URL, and choose <strong>Streamable HTTP</strong>`, 'Add Remote Server form', withUrl),
+        shot('cline/add', `Click <strong>Add Remote Server</strong>, name it <code>${serverNameHtml}</code>, paste the MCP Server URL, and choose <strong>Streamable HTTP</strong>`, 'Add Remote Server form'),
         shot('cline/authenticate', 'Click <strong>Add Server</strong>, then <strong>Authenticate</strong> on the server', 'Authenticate button'),
         authorizeStep('cline'),
       ],
@@ -463,7 +462,7 @@ function buildOAuth(serverName, serverUrl) {
       ...guide,
       steps: [
         shot('zed/settings', 'Open <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>', 'Settings → AI → MCP Servers'),
-        shot('zed/add', 'Click <strong>Add Server</strong> → <strong>Add Remote Server</strong> and paste the MCP Server URL', 'Add Remote Server', withUrl),
+        shot('zed/add', 'Click <strong>Add Server</strong> → <strong>Add Remote Server</strong> and paste the MCP Server URL', 'Add Remote Server'),
         shot('zed/authenticate', 'Click <strong>Authenticate</strong> on the server', 'Authenticate button'),
         authorizeStep('zed'),
       ],
@@ -482,7 +481,7 @@ function buildOAuth(serverName, serverUrl) {
       ...guide,
       steps: [
         GOOSE_EXTENSIONS_STEP,
-        shot('goose/form', `Name it <code>${serverNameHtml}</code>, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and paste the MCP Server URL as the <strong>Endpoint</strong>`, 'Custom extension form', withUrl),
+        shot('goose/form', `Name it <code>${serverNameHtml}</code>, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and paste the MCP Server URL as the <strong>Endpoint</strong>`, 'Custom extension form'),
         authorizeStep('goose', 'Click <strong>Add Extension</strong>.'),
       ],
     }],
@@ -519,7 +518,7 @@ function buildOAuth(serverName, serverUrl) {
     'other': [{
       ...guide,
       steps: [
-        { html: 'Add a remote (Streamable HTTP) MCP server with this URL', ...withUrl },
+        'Add a remote (Streamable HTTP) MCP server with the URL above',
         authorizeStep('other'),
       ],
     }],
@@ -1039,7 +1038,6 @@ function Block({ block }) {
                 {/* A step is an HTML string, or { html, copy, prompts, screenshot } to add a copyable URL, example prompts and an image under it. */}
                 <div className="flex-1 min-w-0 space-y-4 pt-0.5">
                   <p className="text-base font-medium text-gray-900" dangerouslySetInnerHTML={{ __html: typeof step === 'string' ? step : step.html }} />
-                  {step.copy && <UrlField value={step.copy} />}
                   {step.prompts && <StepPrompts prompts={step.prompts} />}
                   {step.screenshot && <StepScreenshot screenshot={step.screenshot} />}
                 </div>

@@ -59,6 +59,8 @@ export function prerequisites(method, { agent, serverUrl, reach, canUsePassword,
 
 function oauthItems({ agent, serverUrl, reach, status }) {
   const items = []
+  // "Other" is a tile, not an app's name.
+  const name = agent.id === 'other' ? 'Your app' : agent.label
   // A CLI agent runs on this machine, so it can open a local site.
   if (!agent.cli) {
     // Nothing is said when the site isn't known to be local: whether it's
@@ -67,14 +69,14 @@ function oauthItems({ agent, serverUrl, reach, status }) {
       items.push({
         guess: true, // a tunnel can make a local site public
         title: 'Put your site online',
-        detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
-        passwordDetail: `${agent.label} can't sign in to a site on your own computer or network.`,
+        detail: `${name} can't open a site on your own computer or network. Connect your live site instead.`,
+        passwordDetail: `${name} can't sign in to a site on your own computer or network.`,
       })
     } else if (reach === 'maybe') {
       items.push({
         guess: true,
         title: 'Check that your site is online',
-        detail: `WordPress reports this as a local site. ${agent.label} can't open a site on your own computer or network.`,
+        detail: `WordPress reports this as a local site. ${name} can't open a site on your own computer or network.`,
       })
     }
   }

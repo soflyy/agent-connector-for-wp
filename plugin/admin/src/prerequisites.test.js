@@ -63,6 +63,11 @@ test('which addresses can\'t be opened from the internet', () => {
   assert.equal(siteReach('', 'production'), 'unknown')
 })
 
+test('the Other tile is called "Your app"', () => {
+  const [item] = check('oauth', { agent: { id: 'other', label: 'Other' }, reach: 'local' })
+  assert.match(item.detail, /^Your app can't sign in to a site/)
+})
+
 test('a public site without HTTPS', () => {
   const params = {
     serverUrl: 'http://example.com/mcp', canUsePassword: false,
