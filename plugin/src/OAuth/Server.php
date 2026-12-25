@@ -338,7 +338,7 @@ final class Server {
 			if ( ! is_string( $uri ) || strlen( $uri ) > self::MAX_REDIRECT_URI_LENGTH || ! self::is_valid_redirect_uri( $uri ) ) {
 				return new WP_Error(
 					'invalid_redirect_uri',
-					'Each redirect_uri must be an HTTPS URL, an http:// loopback address (localhost, 127.0.0.1, [::1]), or a native app URI scheme such as cursor://.',
+					'Each redirect_uri must be an HTTPS URL with a plain ASCII hostname, an http:// loopback address (localhost, 127.0.0.1, [::1]), or a supported native app URI scheme such as cursor://.',
 					array( 'status' => 400 )
 				);
 			}
@@ -424,6 +424,21 @@ final class Server {
 	private const BLOCKED_REDIRECT_SCHEMES = array( 'javascript', 'data', 'vbscript', 'file', 'blob', 'about', 'filesystem', 'view-source', 'ftp', 'ws', 'wss' );
 
 	/**
+	 * Native-app schemes a redirect_uri may use, besides reverse-domain ones
+	 * (see is_native_redirect_scheme()). Extend with the
+	 * `agent_connector_for_wp_oauth_redirect_schemes` filter.
+	 *
+	 * An allowlist rather than "anything not blocked": the authorize endpoint
+	 * sends the browser to this URI, and an operating system registers plenty
+	 * of schemes that act on a link without being an MCP client (search-ms:,
+	 * ms-msdt:, tel:, ...). Public registration must not turn this site into a
+	 * launcher for those.
+	 *
+	 * @var string[]
+	 */
+	private const NATIVE_REDIRECT_SCHEMES = array( 'cursor', 'vscode', 'vscode-insiders', 'vscodium', 'windsurf', 'zed', 'claude', 'raycast', 'goose', 'warp', 'kiro', 'trae', 'cline', 'lmstudio', 'jetbrains' );
+
+	/**
 	 * Validate a client-supplied redirect_uri, whether registered through DCR
 	 * or listed in a Client ID Metadata Document.
 	 *
@@ -432,13 +447,23 @@ final class Server {
 	 * - http:// loopback URLs (localhost, 127.0.0.1, [::1]), which native and
 	 *   CLI clients listen on (RFC 8252 §7.3);
 	 * - private-use URI schemes that desktop apps register with the OS, such
-	 *   as cursor://anysphere.cursor-mcp/oauth/callback (RFC 8252 §7.1).
-	 *   PKCE, which the authorize endpoint requires, is what makes these safe:
-	 *   another app claiming the same scheme gets a code it can't redeem.
+	 *   as cursor://anysphere.cursor-mcp/oauth/callback (RFC 8252 §7.1): the
+	 *   known ones in NATIVE_REDIRECT_SCHEMES, and any reverse-domain scheme
+	 *   (com.example.app:/callback). PKCE, which the authorize endpoint
+	 *   requires, is what makes these safe: another app claiming the same
+	 *   scheme gets a code it can't redeem.
 	 *
 	 * Plain http:// to a non-loopback host is rejected: the authorization code
 	 * would cross the network in cleartext. So are schemes a browser would run
 	 * itself (javascript:, data:, file:, ...), see BLOCKED_REDIRECT_SCHEMES.
+	 *
+	 * Printable ASCII only, and a web URI's host must be a plain hostname. The
+	 * consent page shows that host as the one thing a client cannot dress up,
+	 * so it has to read the way the browser will resolve it: a Unicode
+	 * look-alike (a Cyrillic "а" in claude.ai) or a percent-encoded host would
+	 * display as one domain and send the code to another. An internationalized
+	 * domain is still accepted in its punycode (xn--) form, which is what gets
+	 * displayed.
 	 *
 	 * Only values that sanitization leaves unchanged pass, so an accepted URI
 	 * can be stored and compared verbatim.
@@ -457,20 +482,97 @@ final class Server {
 			return false;
 		}
 
-		$host = strtolower( (string) wp_parse_url( $uri, PHP_URL_HOST ) );
-
-		if ( 'https' === $scheme ) {
-			return '' !== $host;
+		if ( 1 !== preg_match( '/^[\x21-\x7e]+$/', $uri ) ) {
+			return false;
 		}
 
-		if ( 'http' === $scheme ) {
-			// Loopback only. wp_parse_url returns [::1] for IPv6 as "[::1]".
-			return in_array( $host, array( 'localhost', '127.0.0.1', '[::1]', '::1' ), true );
+		$parts = wp_parse_url( $uri );
+		if ( ! is_array( $parts ) ) {
+			return false;
+		}
+		$host = strtolower( (string) ( $parts['host'] ?? '' ) );
+
+		if ( 'https' === $scheme || 'http' === $scheme ) {
+			// No credentials part: "https://claude.ai@evil.example/" reads as
+			// one site and goes to another.
+			if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+				return false;
+			}
+
+			if ( 'http' === $scheme ) {
+				// Loopback only. wp_parse_url returns [::1] for IPv6 as "[::1]".
+				return in_array( $host, array( 'localhost', '127.0.0.1', '[::1]', '::1' ), true );
+			}
+
+			return self::is_plain_host( $host );
 		}
 
 		// A native-app scheme needs something after "scheme:" to route on.
-		return ! in_array( $scheme, self::BLOCKED_REDIRECT_SCHEMES, true )
+		return self::is_native_redirect_scheme( $scheme )
 			&& strlen( $uri ) > strlen( $scheme ) + 1;
+	}
+
+	/**
+	 * Whether a host is a plain DNS name (letters, digits, hyphens, dots) or a
+	 * bracketed IPv6 literal, i.e. something that is displayed exactly as the
+	 * browser resolves it.
+	 *
+	 * @param string $host Lowercased host from wp_parse_url().
+	 */
+	private static function is_plain_host( string $host ): bool {
+		if ( 1 === preg_match( '/^\[[0-9a-f:.]+\]$/', $host ) ) {
+			return true;
+		}
+
+		return strlen( $host ) <= 253
+			&& 1 === preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $host );
+	}
+
+	/**
+	 * Whether a scheme is one a native MCP client may redirect to: a known
+	 * client's scheme, or a reverse-domain one (RFC 8252 §7.1 recommends
+	 * those, and no operating-system handler is named that way).
+	 *
+	 * @param string $scheme Lowercased URI scheme.
+	 */
+	private static function is_native_redirect_scheme( string $scheme ): bool {
+		if ( in_array( $scheme, self::BLOCKED_REDIRECT_SCHEMES, true ) ) {
+			return false;
+		}
+
+		if ( false !== strpos( $scheme, '.' ) ) {
+			return true;
+		}
+
+		/**
+		 * Filters the native-app URI schemes accepted in a redirect_uri.
+		 *
+		 * Add the scheme of an MCP client that redirects to its own scheme and
+		 * isn't listed. Schemes a browser would run itself (javascript:,
+		 * data:, ...) are refused whatever this returns.
+		 *
+		 * @param string[] $schemes Lowercase schemes, without "://".
+		 */
+		$schemes = (array) apply_filters( 'agent_connector_for_wp_oauth_redirect_schemes', self::NATIVE_REDIRECT_SCHEMES );
+
+		return in_array( $scheme, array_map( 'strval', $schemes ), true );
+	}
+
+	/**
+	 * Reduce a requested scope to the scopes this server knows.
+	 *
+	 * Anything else is dropped rather than stored or shown: the value comes
+	 * from the client, so an unknown "scope" is free text it could use to
+	 * describe itself on the consent page. Falls back to mcp:tools, the
+	 * default, when nothing known is left.
+	 *
+	 * @param mixed $scope The raw scope parameter (space-separated).
+	 */
+	public static function normalize_scope( $scope ): string {
+		$requested = is_string( $scope ) ? preg_split( '/\s+/', $scope, -1, PREG_SPLIT_NO_EMPTY ) : array();
+		$known     = array_values( array_intersect( self::SCOPES, is_array( $requested ) ? $requested : array() ) );
+
+		return array() === $known ? 'mcp:tools' : implode( ' ', $known );
 	}
 
 	/**
@@ -555,10 +657,44 @@ final class Server {
 	}
 
 	/**
+	 * Whether an Origin is a page served from the user's own machine
+	 * (http://localhost, http://127.0.0.1 or http://[::1], on any port).
+	 *
+	 * Allowed by default so browser-based developer tools that run locally,
+	 * such as the MCP Inspector, work without configuration: their port
+	 * varies, so they can't be listed. A remote website can't claim such an
+	 * origin, and every endpoint still requires its own credentials (a
+	 * Bearer token, a code plus PKCE verifier), which CORS never replaces.
+	 *
+	 * @param string $origin The request's Origin header.
+	 */
+	private static function is_allowed_loopback_origin( string $origin ): bool {
+		if ( 1 !== preg_match( '#^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$#', $origin ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether loopback origins may make cross-origin OAuth/MCP
+		 * requests. Return false to allow only the listed origins.
+		 *
+		 * @param bool   $allow  Whether to allow the origin. Default true.
+		 * @param string $origin The loopback origin, e.g. http://localhost:6274.
+		 */
+		return (bool) apply_filters( 'agent_connector_for_wp_oauth_allow_loopback_origins', true, $origin );
+	}
+
+	/**
 	 * Send CORS headers when the Origin is allowed.
 	 *
-	 * Defaults to Claude's origins; extend via the
-	 * `agent_connector_for_wp_oauth_allowed_origins` filter.
+	 * Defaults to the popular browser-based agent clients; extend via the
+	 * `agent_connector_for_wp_oauth_allowed_origins` filter. Loopback origins
+	 * are allowed too, see is_allowed_loopback_origin().
+	 *
+	 * Two things core does for every REST response are undone here, on the
+	 * routes this is called for: it echoes back whatever Origin asked, which
+	 * would make the list above decorative, and it allows credentials. These
+	 * endpoints authenticate with a Bearer token or a body parameter, never a
+	 * cookie, so no cross-origin page has a reason to send them credentials.
 	 */
 	public static function send_cors_headers(): void {
 		$origin = isset( $_SERVER['HTTP_ORIGIN'] )
@@ -597,13 +733,15 @@ final class Server {
 			)
 		);
 
-		if ( in_array( $origin, $allowed_origins, true ) ) {
+		if ( in_array( $origin, $allowed_origins, true ) || self::is_allowed_loopback_origin( $origin ) ) {
 			header( 'Access-Control-Allow-Origin: ' . $origin );
+		} else {
+			header_remove( 'Access-Control-Allow-Origin' );
 		}
 
 		header( 'Access-Control-Allow-Methods: GET, POST, OPTIONS' );
 		header( 'Access-Control-Allow-Headers: Authorization, Content-Type' );
-		header( 'Access-Control-Allow-Credentials: true' );
+		header_remove( 'Access-Control-Allow-Credentials' );
 		header( 'Vary: Origin' );
 	}
 
@@ -661,15 +799,18 @@ final class Server {
 					self::send_cors_headers();
 				}
 
-				// Prevent caching of token responses (RFC 6749 §5.1).
-				if ( '/' . self::REST_NAMESPACE . '/token' === $route || '/' . self::REST_NAMESPACE . '/revoke' === $route ) {
+				// Nothing these endpoints return may be cached: token responses
+				// (RFC 6749 §5.1), a registration's client_secret, errors.
+				if ( 0 === strpos( $route, '/' . self::REST_NAMESPACE . '/' ) ) {
 					header( 'Cache-Control: no-store' );
 					header( 'Pragma: no-cache' );
 				}
 
 				return $served;
 			},
-			10,
+			// After core's rest_send_cors_headers() (priority 10), whose
+			// headers send_cors_headers() replaces.
+			20,
 			4
 		);
 	}
