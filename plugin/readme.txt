@@ -12,7 +12,7 @@ Connect AI agents to your site over MCP. Exposes the abilities your plugins regi
 
 == Description ==
 
-Agent Connector runs a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server for your site, so AI agents such as Claude, ChatGPT, Cursor, Codex, Gemini and VS Code Copilot can discover and use what your site can do.
+Agent Connector runs a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server for your site, so AI agents such as Claude, ChatGPT, Grok Build, Codex, Gemini and VS Code Copilot can discover and use what your site can do.
 
 It exposes the WordPress **Abilities** that your plugins register through the Abilities API (in core since WordPress 7.0). Agent Connector is the gateway: every ability that goes through it gets the same protections, whichever plugin registered it. It also has optional built-in abilities of its own (see Universal Abilities below), off by default.
 
