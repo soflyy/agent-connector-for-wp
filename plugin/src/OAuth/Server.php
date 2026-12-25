@@ -657,10 +657,38 @@ final class Server {
 	}
 
 	/**
+	 * Whether an Origin is a page served from the user's own machine
+	 * (http://localhost, http://127.0.0.1 or http://[::1], on any port).
+	 *
+	 * Allowed by default so browser-based developer tools that run locally,
+	 * such as the MCP Inspector, work without configuration: their port
+	 * varies, so they can't be listed. A remote website can't claim such an
+	 * origin, and every endpoint still requires its own credentials (a
+	 * Bearer token, a code plus PKCE verifier), which CORS never replaces.
+	 *
+	 * @param string $origin The request's Origin header.
+	 */
+	private static function is_allowed_loopback_origin( string $origin ): bool {
+		if ( 1 !== preg_match( '#^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$#', $origin ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether loopback origins may make cross-origin OAuth/MCP
+		 * requests. Return false to allow only the listed origins.
+		 *
+		 * @param bool   $allow  Whether to allow the origin. Default true.
+		 * @param string $origin The loopback origin, e.g. http://localhost:6274.
+		 */
+		return (bool) apply_filters( 'agent_connector_for_wp_oauth_allow_loopback_origins', true, $origin );
+	}
+
+	/**
 	 * Send CORS headers when the Origin is allowed.
 	 *
 	 * Defaults to the popular browser-based agent clients; extend via the
-	 * `agent_connector_for_wp_oauth_allowed_origins` filter.
+	 * `agent_connector_for_wp_oauth_allowed_origins` filter. Loopback origins
+	 * are allowed too, see is_allowed_loopback_origin().
 	 *
 	 * Two things core does for every REST response are undone here, on the
 	 * routes this is called for: it echoes back whatever Origin asked, which
@@ -705,7 +733,7 @@ final class Server {
 			)
 		);
 
-		if ( in_array( $origin, $allowed_origins, true ) ) {
+		if ( in_array( $origin, $allowed_origins, true ) || self::is_allowed_loopback_origin( $origin ) ) {
 			header( 'Access-Control-Allow-Origin: ' . $origin );
 		} else {
 			header_remove( 'Access-Control-Allow-Origin' );
