@@ -12,14 +12,14 @@ import { basicAuth, downloadMcpb } from '../mcpb'
 import mcpbBridge from '../mcpbBridge.js?raw'
 import { downloadChatgptPlugin } from '../chatgptPlugin'
 import { prerequisites } from '../prerequisites'
-import { claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
+import { claudeCodeAdd, claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
 
 // On local environments the site isn't reachable over the internet, so OAuth
 // only works for agents running on the same machine (CLI tools); hosted
 // agents can't complete the flow. The Connect page defaults to the
-// application password there and flags OAuth as possibly not working, but
-// still allows it. Everywhere else OAuth is the default.
+// application password there and lists what OAuth is missing (see
+// ../prerequisites.js), but still allows it. Everywhere else OAuth is the default.
 //
 // CLI agents are exempt from all of that: they run on the same machine as the
 // site, so localhost resolves for them and the sign-in completes normally.
@@ -70,7 +70,7 @@ function isLocalEnvironment() {
 //
 // `fg` is the brand's own color (black for many), `bg` a light tint behind it.
 const AGENTS = [
-  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', mcpb: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   // Formerly Cursor. It still reads the .cursor folder.
   { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
@@ -85,7 +85,7 @@ const AGENTS = [
   { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#eaf3ff', fg: '#3186ff', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, mcpb: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b', videoUrl: '', oauthVideoUrl: '' },
 ]
 
@@ -142,10 +142,37 @@ const configBlock = (title, config, steps, extra = {}) => ({
   kind: 'json', title, value: JSON.stringify(config, null, 2), steps, ...extra,
 })
 
+// A file built in the browser and downloaded. It holds the application password.
+const KEEP_PRIVATE = 'This file includes your app password, so keep it private.'
+const sitePlugin = (p) => ({ ...p, siteName: initial.siteName, siteIcon: initial.siteIcon, prompts: PLUGIN_PROMPTS })
+const mcpbBlock = (p, button, hint) => ({
+  kind: 'download', title: 'One-click install', hint, button,
+  download: downloadMcpb,
+  value: { ...p, siteName: initial.siteName, siteIcon: initial.siteIcon, bridgeSource: mcpbBridge },
+})
+
+// Steps that the OAuth and the application-password setups share.
+const GOOSE_EXTENSIONS_STEP = shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension')
+const ANTIGRAVITY_CONFIG_STEPS = [
+  shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
+  shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+]
+
 // Application-password setup per agent: the blocks to show, given the server's
-// name and URL and the credentials. Claude Desktop and ChatGPT download a file
-// instead (see passwordBlocks).
+// name and URL and the credentials.
 const PASSWORD_SETUPS = {
+  'claude-desktop': (p) => [mcpbBlock(p, 'Download for Claude', `Download the file below and double click it. ${KEEP_PRIVATE}`)],
+  mcpb: (p) => [mcpbBlock(p, 'Download .mcpb file', `Download the file below and double click it. Some apps need Node.js installed to run it. ${KEEP_PRIVATE}`)],
+  // A ChatGPT plugin to download and upload, with ChatGPT's own Add MCP
+  // server form as the manual fallback.
+  chatgpt: (p) => [{
+    kind: 'download', title: 'One-click install',
+    hint: KEEP_PRIVATE,
+    button: 'Download ChatGPT plugin',
+    download: downloadChatgptPlugin,
+    steps: chatgptPluginSteps(),
+    value: sitePlugin(p),
+  }, { ...chatgptPasswordBlock(p), manual: true }],
   cursor: (p) => [configBlock('~/.cursor/mcp.json', { mcpServers: { [p.serverName]: proxyServer(p) } }, [
     shot('cursor/password-customize', 'In Grok Build, click <strong>Customize</strong> in the sidebar', 'Customize in the Grok Build sidebar'),
     shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
@@ -203,15 +230,14 @@ const PASSWORD_SETUPS = {
       ...authHeaderFields('Request Headers', 'Header name', p),
     ],
     steps: [
-      shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension'),
+      GOOSE_EXTENSIONS_STEP,
       'Enter the name, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and enter the endpoint',
       'Under <strong>Request Headers</strong>, enter the header name and value, then click <strong>Add</strong>',
       'Click <strong>Add Extension</strong>',
     ],
   }],
   antigravity: (p) => [configBlock('mcp_config.json', { mcpServers: { [p.serverName]: directServer('antigravity', p) } }, [
-    shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-    shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+    ...ANTIGRAVITY_CONFIG_STEPS,
     pasteInto('mcpServers'),
     'Save the file, then click the refresh icon next to <strong>Installed MCP Servers</strong>',
   ])],
@@ -249,28 +275,6 @@ function authHeaderFields(heading, keyLabel, { username, password }) {
 }
 
 function passwordBlocks(agent, params) {
-  const site = { ...params, siteName: initial.siteName, siteIcon: initial.siteIcon }
-  if (agent.mcpb) {
-    const forClaude = agent.id === 'claude-desktop'
-    return [{
-      kind: 'mcpb', title: 'One-click install',
-      hint: `Download the file below and double click it. ${forClaude ? '' : 'Some apps need Node.js installed to run it. '}This file includes your app password, so keep it private.`,
-      button: forClaude ? 'Download for Claude' : 'Download .mcpb file',
-      value: { ...site, bridgeSource: mcpbBridge },
-    }]
-  }
-  if (agent.id === 'chatgpt') {
-    // A ChatGPT plugin to download and upload, with ChatGPT's own Add MCP
-    // server form as the manual fallback.
-    return [{
-      kind: 'download', title: 'One-click install',
-      hint: 'This file includes your app password, so keep it private.',
-      button: 'Download ChatGPT plugin',
-      download: downloadChatgptPlugin,
-      steps: chatgptPluginSteps(),
-      value: { ...site, prompts: PLUGIN_PROMPTS },
-    }, { ...chatgptPasswordBlock(params), manual: true }]
-  }
   return (PASSWORD_SETUPS[agent.id] || PASSWORD_SETUPS.other)(params)
 }
 
@@ -375,7 +379,7 @@ function buildOAuth(serverName, serverUrl) {
   // front, so the first tool call just works instead of stopping to
   // authenticate.
   const claudeCodeHttp = [
-    `claude mcp add --transport http --scope user ${shellArg(serverName)} ${shellArg(serverUrl)}`,
+    claudeCodeAdd({ serverName, serverUrl }),
     `claude mcp login ${shellArg(serverName)}`,
   ].join('\n')
 
@@ -415,13 +419,7 @@ function buildOAuth(serverName, serverUrl) {
       hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
       button: 'Download ChatGPT plugin',
       download: downloadChatgptPlugin,
-      value: {
-        serverName,
-        serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        prompts: PLUGIN_PROMPTS,
-      },
+      value: sitePlugin({ serverName, serverUrl }),
       videoIsAlternative: true,
       videoCopy: serverUrl,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
@@ -524,7 +522,7 @@ function buildOAuth(serverName, serverUrl) {
     'goose': [{
       ...guide,
       steps: [
-        shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension'),
+        GOOSE_EXTENSIONS_STEP,
         shot('goose/form', `Name it <code>${serverNameHtml}</code>, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and paste the MCP Server URL as the <strong>Endpoint</strong>`, 'Custom extension form', withUrl),
         authorizeStep('goose', 'Click <strong>Add Extension</strong>.'),
       ],
@@ -534,8 +532,7 @@ function buildOAuth(serverName, serverUrl) {
       hint: 'Antigravity needs <code>serverUrl</code> (not <code>url</code>). Merge this with any servers already in the file.',
       value: json({ mcpServers: { [serverName]: { serverUrl } } }),
       steps: [
-        shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-        shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+        ...ANTIGRAVITY_CONFIG_STEPS,
         'Paste the JSON above into the file and save. If it already lists servers, add this one inside <code>mcpServers</code>',
         shot('antigravity/authenticate', 'Back in Customizations, click the refresh icon next to <strong>Installed MCP Servers</strong>, then click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
         authorizeStep('antigravity'),
@@ -773,15 +770,15 @@ function FieldsContent({ fields }) {
   )
 }
 
-// Builds a file in the browser on click: the .mcpb, or whatever
-// block.download builds (block.value holds its params).
-function McpbContent({ block }) {
+// Builds a file in the browser on click: whatever block.download builds
+// (block.value holds its params).
+function DownloadContent({ block }) {
   const [state, setState] = useState('idle') // 'idle' | 'building' | 'done' | 'error'
 
   async function download() {
     setState('building')
     try {
-      await (block.download || downloadMcpb)(block.value)
+      await block.download(block.value)
       setState('done')
     } catch {
       setState('error')
@@ -1005,7 +1002,7 @@ function BlockVideo({ video }) {
 }
 
 function Block({ block }) {
-  const titleIcon = block.kind === 'mcpb' || block.kind === 'download'
+  const titleIcon = block.kind === 'download'
     ? <Package className="w-4 h-4" />
     : block.kind === 'command'
     ? <Terminal className="w-4 h-4" />
@@ -1042,8 +1039,8 @@ function Block({ block }) {
           </a>
         ) : block.kind === 'fields' ? (
           <FieldsContent fields={block.value} />
-        ) : block.kind === 'mcpb' || block.kind === 'download' ? (
-          <McpbContent block={block} />
+        ) : block.kind === 'download' ? (
+          <DownloadContent block={block} />
         ) : (
           <CodeContent block={block} />
         )}
@@ -1394,12 +1391,10 @@ function GeneratedPasswordNotice({ password }) {
 // The application-password flow: the agent connects with a WordPress application
 // password sent as a Basic auth header (see ../passwordServers.js). Shown first on local environments; also the path for
 // agents that can't complete the OAuth sign-in.
-function AppPasswordFlow({ selectedAgent, connection, onConnect }) {
-  const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
-  const defaultName = `${agentMeta.label} App Password`
+function AppPasswordFlow({ agent: agentMeta, connection, onConnect }) {
 
   const [mode, setMode] = useState('generate') // 'generate' | 'existing'
-  const [name, setName] = useState(defaultName)
+  const [name, setName] = useState(`${agentMeta.label} App Password`)
   const [existingPw, setExistingPw] = useState('')
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
@@ -1651,8 +1646,9 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // site), the application password leads instead, though OAuth stays
   // selectable: being local is only a guess.
   const site = { agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status }
-  const oauthWorks = !prerequisites('oauth', site).length
-  const [method, setMethod] = useState(passwordOnly || (!oauthWorks && canUsePassword) ? 'password' : 'oauth')
+  const [method, setMethod] = useState(() => (
+    passwordOnly || (canUsePassword && prerequisites('oauth', site).length) ? 'password' : 'oauth'
+  ))
 
   // { username, password, generated }. Kept here so that switching tabs doesn't
   // lose a password that WordPress won't show again.
@@ -1679,7 +1675,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         <SetupGate key={method} items={prerequisites(method, site)} onUsePassword={() => setMethod('password')}>
           {method === 'oauth'
             ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
-            : <AppPasswordFlow selectedAgent={selectedAgent} connection={connection} onConnect={setConnection} />}
+            : <AppPasswordFlow agent={agentMeta} connection={connection} onConnect={setConnection} />}
         </SetupGate>
       </div>
     </div>

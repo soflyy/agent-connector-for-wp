@@ -29,7 +29,7 @@ defined( 'ABSPATH' ) || exit;
  * The Connect page builds each agent's config in the browser (see
  * admin/src/passwordServers.js and admin/src/mcpb.js). It offers both methods
  * side by side: OAuth is preselected, except on local environments, where the
- * application password leads and OAuth is flagged as possibly not working
+ * application password leads and the page lists what OAuth is missing
  * (hosted agents can't reach a local site to complete the flow; agents running
  * on the same machine usually can).
  */

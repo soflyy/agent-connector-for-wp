@@ -6,15 +6,16 @@
 const isHttps = (url) => /^https:/i.test(url)
 
 export function prerequisites(method, { agent, serverUrl, isLocal, canUsePassword, status }) {
+  // OAuth can't work yet, but the other method can: offer it once.
+  const offer = method === 'oauth' && canUsePassword
   const items = method === 'oauth'
     ? oauthItems({ agent, serverUrl, isLocal, status })
     : passwordItems({ serverUrl, status })
-  const unmet = items.filter((item) => !item.met)
+  // passwordDetail is only for choosing the wording below.
+  const unmet = items.filter((item) => !item.met).map(({ passwordDetail, ...item }, i) => (
+    i === 0 && offer ? { ...item, detail: passwordDetail || item.detail, offerPassword: true } : item
+  ))
   if (!unmet.length) return []
-  // OAuth can't work yet, but the other method can: offer it once.
-  if (method === 'oauth' && canUsePassword) {
-    unmet[0] = { ...unmet[0], detail: unmet[0].passwordDetail || unmet[0].detail, offerPassword: true }
-  }
   return [...unmet, ...items.filter((item) => item.met)]
 }
 
