@@ -26,7 +26,7 @@ function oauthItems({ agent, serverUrl, isLocal, status }) {
       guess: true, // a tunnel can make a local site public
       title: 'Put your site online',
       detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
-      passwordDetail: `${agent.label} can't sign in to a site on your own computer or network. An app password works here.`,
+      passwordDetail: `${agent.label} can't sign in to a site on your own computer or network. Use an app password instead.`,
     } : { met: true, title: 'Your site is online' })
   }
   // The plugin keeps OAuth off on a public site without HTTPS, and some agents
