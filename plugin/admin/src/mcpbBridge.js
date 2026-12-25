@@ -232,6 +232,10 @@ function receive(line) {
     return
   }
   for (const msg of [parsed].flat()) {
+    if (!msg || typeof msg !== 'object') {
+      send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } })
+      continue
+    }
     const done = handshake.then(() => forward(msg))
     if (msg.method === 'initialize' || msg.method === 'notifications/initialized') handshake = done
   }

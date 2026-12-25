@@ -166,13 +166,6 @@ add_action(
 			( new Admin\McpAdapterNotice() )->register();
 		}
 
-		// @github-build-start
-		// Sites that updated from a release which bundled the MCP Adapter
-		// library have no adapter now: install and activate the plugin.
-		// GitHub build only. See GitHub\Services\McpAdapterInstaller.
-		( new GitHub\Services\McpAdapterInstaller() )->register();
-		// @github-build-end
-
 		// REST API: settings, reconnect, connection generation.
 		add_action(
 			'rest_api_init',
@@ -187,6 +180,14 @@ add_action(
 			// screens (Header badge, Connect page) explain why it's inactive.
 			return;
 		}
+
+		// @github-build-start
+		// Sites that updated from a release which bundled the MCP Adapter
+		// library have no adapter now: install and activate the plugin.
+		// GitHub build only. See GitHub\Services\McpAdapterInstaller. Only
+		// while the plugin is on: switched off, it installs nothing.
+		( new GitHub\Services\McpAdapterInstaller() )->register();
+		// @github-build-end
 
 		// @github-build-start
 		// Auto-load AI-written PHP "plugins" from the sandbox directory, with

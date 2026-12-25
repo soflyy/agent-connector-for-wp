@@ -231,6 +231,16 @@ test('accepts a certificate the computer trusts, and no other', { timeout: 20000
   assert.match((await run('none.pem')).error.message, /doesn't trust its HTTPS certificate/)
 })
 
+test('a line that is no message gets an error, and it carries on', { timeout: 10000 }, async (t) => {
+  const { child, send, next } = await start(t, ({ result }) => result({ ok: true }))
+  for (const line of ['null', '[null, 1]', 'nope']) child.stdin.write(line + '\n')
+  const codes = []
+  for (let i = 0; i < 4; i++) codes.push((await next()).error.code)
+  assert.deepEqual(codes, [-32600, -32600, -32600, -32700])
+  send({ id: 1, method: 'ping' })
+  assert.deepEqual(await next(), { jsonrpc: '2.0', id: 1, result: { ok: true } })
+})
+
 test('exits when the app closes it', { timeout: 10000 }, async (t) => {
   const { child, send, next } = await start(t, ({ result }) => result({}))
   send({ id: 1, method: 'ping' })
