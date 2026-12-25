@@ -48,10 +48,15 @@ export function directServer(agentId, params) {
   return FORMATS[agentId](params.serverUrl, authHeaders(params))
 }
 
+// `--transport http` is Streamable HTTP.
+export const claudeCodeAdd = ({ serverName, serverUrl }) => (
+  `claude mcp add --transport http --scope user ${shellArg(serverName)} ${shellArg(serverUrl)}`
+)
+
 export function claudeCodeCommand(params) {
   const { Authorization } = authHeaders(params)
   // --header takes any number of values, so it goes last.
-  return `claude mcp add --transport http --scope user ${shellArg(params.serverName)} ${shellArg(params.serverUrl)} --header ${shellArg(`Authorization: ${Authorization}`)}`
+  return `${claudeCodeAdd(params)} --header ${shellArg(`Authorization: ${Authorization}`)}`
 }
 
 // `codex mcp add` can't set headers, so Codex gets a config.toml section. JSON

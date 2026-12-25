@@ -125,9 +125,9 @@ function startSession(res, reply) {
 async function renewSession() {
   session = version = null
   const res = await post(initialize)
-  if (!res.ok) return false
+  if (!res.ok) return res.body?.cancel(), false
   for await (const reply of messages(res)) if (reply.id === initialize.id) startSession(res, reply)
-  if (session) await post({ jsonrpc: '2.0', method: 'notifications/initialized' })
+  if (session) (await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).body?.cancel()
   return !!session
 }
 
@@ -136,7 +136,10 @@ async function deliver(msg, controller) {
   let res = await post(msg, controller)
   if (res.status === 404 && usedSession && initialize && msg.method !== 'initialize') {
     if (session === usedSession) renewing ??= renewSession().finally(() => { renewing = null })
-    if (renewing ? await renewing : session) res = await post(msg, controller)
+    if (renewing ? await renewing : session) {
+      res.body?.cancel() // the 404, so its connection is free again
+      res = await post(msg, controller)
+    }
   }
 
   let answered = false
