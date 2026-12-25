@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
+import tls from 'node:tls'
 import { basicAuth, mcpbFiles } from './mcpb.js'
 
 const VERSION = '2025-06-18'
@@ -16,21 +18,22 @@ const password = 'abcd EFGH'
 // Installs the bundle's files in a folder outside this package (whose
 // "type": "module" would change how index.js runs) and starts it from the
 // manifest, like Claude Desktop does.
-async function start(t, handler, env = {}) {
+async function start(t, handler, env = {}, secure = null) {
   const requests = []
-  const server = createServer(async (req, res) => {
+  const listener = async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
-    const msg = JSON.parse(body)
-    requests.push({ headers: req.headers, msg })
+    const msg = body ? JSON.parse(body) : {}
+    requests.push({ http: req.method, headers: req.headers, msg })
     const json = (status, data, headers = {}) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=UTF-8', ...headers })
       res.end(data === undefined ? '' : JSON.stringify(data))
     }
     handler({ req, res, msg, json, result: (result, headers) => json(200, { jsonrpc: '2.0', id: msg.id, result }, headers) })
-  })
+  }
+  const server = secure ? createSecureServer(secure, listener) : createServer(listener)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const serverUrl = `http://127.0.0.1:${server.address().port}/wp-json/mcp/mcp-adapter-default-server`
+  const serverUrl = `${secure ? 'https' : 'http'}://127.0.0.1:${server.address().port}/wp-json/mcp/mcp-adapter-default-server`
 
   const dir = await mkdtemp(join(tmpdir(), 'mcpb-'))
   const files = mcpbFiles({
@@ -130,6 +133,8 @@ test('from 2026-07-28 on, headers repeat the version, method and name', { timeou
 test('failures come back as errors for the request', { timeout: 10000 }, async (t) => {
   const { requests, send, next, server } = await start(t, ({ res, msg, json }) => {
     const reply = {
+      stripped: () => json(401, { code: 'rest_not_logged_in', message: 'Nope.', data: { status: 401 } }),
+      blocked: () => { res.writeHead(403, { 'Content-Type': 'text/html' }); res.end('<h1>Blocked</h1>') },
       rejected: () => json(401, { code: 'rest_forbidden', message: 'Nope.', data: { status: 401 } }),
       moved: () => json(301, undefined, { Location: 'https://example.com/mcp' }),
       html: () => { res.writeHead(500, { 'Content-Type': 'text/html' }); res.end('<h1>Critical error</h1>') },
@@ -146,6 +151,8 @@ test('failures come back as errors for the request', { timeout: 10000 }, async (
     return error.message
   }
   assert.match(await failure('rejected'), /rejected the app password/)
+  assert.match(await failure('stripped'), /never reached WordPress/)
+  assert.match(await failure('blocked'), /firewall or security plugin/)
   assert.match(await failure('moved'), /redirects its MCP address to https:\/\/example\.com\/mcp/)
   assert.match(await failure('html'), /HTTP 500/)
   assert.match(await failure('empty'), /no MCP reply/)
@@ -153,10 +160,10 @@ test('failures come back as errors for the request', { timeout: 10000 }, async (
 
   // Nobody is waiting for an answer to a notification.
   send({ method: 'notifications/cancelled' })
-  while (requests.length < 6) await new Promise((r) => setTimeout(r, 5))
+  while (requests.length < 8) await new Promise((r) => setTimeout(r, 5))
   server.closeAllConnections()
   await new Promise((r) => server.close(r))
-  assert.match(await failure('offline'), /Couldn't reach .*ECONNREFUSED/)
+  assert.match(await failure('offline'), /Couldn't reach .*nothing is running at that address.*ECONNREFUSED/)
 })
 
 test('gives up on a site that never answers, and carries on', { timeout: 10000 }, async (t) => {
@@ -183,10 +190,69 @@ test('gives up on a site that never answers, and carries on', { timeout: 10000 }
   assert.deepEqual(await next(), { jsonrpc: '2.0', id: 2, result: { slow: true } })
 })
 
+test('a cancelled request is dropped without an answer', { timeout: 10000 }, async (t) => {
+  let dropped
+  const gone = new Promise((resolve) => { dropped = resolve })
+  let hanging
+  const arrived = new Promise((resolve) => { hanging = resolve })
+  const { requests, send, next } = await start(t, ({ msg, res, result }) => {
+    if (msg.method === 'notifications/cancelled') return res.writeHead(202).end()
+    if (msg.method !== 'tools/call') return result({ ok: true })
+    res.on('close', dropped)
+    hanging()
+  })
+  send({ id: 1, method: 'tools/call', params: { name: 'hang' } })
+  await arrived
+  send({ method: 'notifications/cancelled', params: { requestId: 1 } })
+  await gone
+  send({ id: 2, method: 'ping' })
+  assert.deepEqual(await next(), { jsonrpc: '2.0', id: 2, result: { ok: true } })
+  assert.ok(requests.some(({ msg }) => msg.method === 'notifications/cancelled'))
+})
+
+// Linux only: elsewhere the computer's list can't be swapped for a test.
+const canTestCertificates = process.platform === 'linux' && !!tls.setDefaultCACertificates
+test('accepts a certificate the computer trusts, and no other', { timeout: 20000, skip: !canTestCertificates }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'mcpb-ca-'))
+  t.after(() => rm(dir, { recursive: true }))
+  const openssl = (...args) => execFileSync('openssl', args, { cwd: dir, stdio: 'ignore' })
+  openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=Local CA')
+  openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'site.key', '-out', 'site.csr', '-subj', '/CN=site')
+  await writeFile(join(dir, 'ext'), 'subjectAltName=IP:127.0.0.1')
+  openssl('x509', '-req', '-in', 'site.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'site.pem', '-days', '2', '-extfile', 'ext')
+  const secure = { key: await readFile(join(dir, 'site.key')), cert: await readFile(join(dir, 'site.pem')) }
+  const run = async (trusted) => {
+    const env = { NODE_OPTIONS: '', NODE_EXTRA_CA_CERTS: '', SSL_CERT_DIR: join(dir, 'none'), SSL_CERT_FILE: join(dir, trusted) }
+    const { send, next } = await start(t, ({ result }) => result({ ok: true }), env, secure)
+    send({ id: 1, method: 'ping' })
+    return next()
+  }
+  assert.deepEqual((await run('ca.pem')).result, { ok: true })
+  assert.match((await run('none.pem')).error.message, /doesn't trust its HTTPS certificate/)
+})
+
 test('exits when the app closes it', { timeout: 10000 }, async (t) => {
   const { child, send, next } = await start(t, ({ result }) => result({}))
   send({ id: 1, method: 'ping' })
   await next()
   child.stdin.end()
   assert.equal(await new Promise((r) => child.on('exit', r)), 0)
+})
+
+test('ends its session when the app closes it', { timeout: 10000 }, async (t) => {
+  const { child, requests, send, next } = await start(t, ({ req, res, msg, result }) => {
+    if (msg.method === 'initialize') return result({ protocolVersion: VERSION }, { 'Mcp-Session-Id': 's1' })
+    // A tool call still running doesn't keep it open.
+    if (req.method === 'DELETE') res.writeHead(200).end()
+  })
+  send(init)
+  await next()
+  send({ id: 1, method: 'tools/call', params: { name: 'hang' } })
+  while (requests.length < 2) await new Promise((r) => setTimeout(r, 5))
+  child.stdin.end()
+  assert.equal(await new Promise((r) => child.on('exit', r)), 0)
+  const last = requests.at(-1)
+  assert.equal(last.http, 'DELETE')
+  assert.equal(last.headers['mcp-session-id'], 's1')
+  assert.equal(last.headers.authorization, basicAuth(username, password))
 })

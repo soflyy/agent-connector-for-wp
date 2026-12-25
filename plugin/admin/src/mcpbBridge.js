@@ -17,6 +17,7 @@ let initialize = null // the client's initialize request, to renew the session w
 let session = null
 let version = null
 let renewing = null
+const running = new Map() // the client's requests in progress, by id, to cancel them
 
 const isRequest = (msg) => msg.method !== undefined && msg.id !== undefined
 const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
@@ -26,7 +27,12 @@ const headerValue = (value) => /^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(va
   ? value
   : `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`
 
-function post(msg) {
+const sessionHeaders = () => ({
+  ...(session && { 'Mcp-Session-Id': session }),
+  ...(version && { 'MCP-Protocol-Version': version }),
+})
+
+async function post(msg, controller = new AbortController()) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
@@ -41,17 +47,46 @@ function post(msg) {
     const name = { 'tools/call': msg.params.name, 'prompts/get': msg.params.name, 'resources/read': msg.params.uri }[msg.method]
     if (typeof name === 'string') headers['Mcp-Name'] = headerValue(name)
   } else {
-    if (session) headers['Mcp-Session-Id'] = session
-    if (version) headers['MCP-Protocol-Version'] = version
+    Object.assign(headers, sessionHeaders())
   }
   // The timer stops once the answer starts: a stream may then stay open for
   // as long as the site keeps sending.
-  const waiting = new AbortController()
   const seconds = Math.round(TIMEOUT_MS / 1000)
-  const timer = setTimeout(() => waiting.abort(new Error(`The site didn't answer within ${seconds} seconds.`)), TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(new Error(`The site didn't answer within ${seconds} seconds.`)), TIMEOUT_MS)
   // Redirects aren't followed: a redirected POST becomes a GET.
-  return fetch(MCP_URL, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual', signal: waiting.signal })
-    .finally(() => clearTimeout(timer))
+  const request = () => fetch(MCP_URL, { method: 'POST', headers, body: JSON.stringify(msg), redirect: 'manual', signal: controller.signal })
+  try {
+    return await request()
+  } catch (error) {
+    // Nothing was sent yet when the certificate is refused, so it's safe to
+    // send it again.
+    if (UNTRUSTED.has(error.cause?.code) && trustSystemCertificates()) return await request()
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const UNTRUSTED = new Set([
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_UNTRUSTED',
+])
+
+// Node.js only trusts its own list of certificate authorities. Local
+// development tools and company networks add theirs to the computer's list,
+// the one browsers use, so trust that one too. Older Node.js versions can't.
+let systemTrusted = null
+function trustSystemCertificates() {
+  if (systemTrusted === null) {
+    try {
+      const tls = process.getBuiltinModule('node:tls')
+      tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])
+      systemTrusted = true
+    } catch {
+      systemTrusted = false
+    }
+  }
+  return systemTrusted
 }
 
 // The JSON-RPC messages in a response, whether it's plain JSON or a stream.
@@ -96,21 +131,23 @@ async function renewSession() {
   return !!session
 }
 
-async function deliver(msg) {
+async function deliver(msg, controller) {
   const usedSession = session
-  let res = await post(msg)
+  let res = await post(msg, controller)
   if (res.status === 404 && usedSession && initialize && msg.method !== 'initialize') {
     if (session === usedSession) renewing ??= renewSession().finally(() => { renewing = null })
-    if (renewing ? await renewing : session) res = await post(msg)
+    if (renewing ? await renewing : session) res = await post(msg, controller)
   }
 
   let answered = false
   let detail = ''
+  let code = ''
   try {
     for await (const reply of messages(res)) {
       if (reply?.jsonrpc !== '2.0') {
         // A WordPress error: { code, message, data }.
         detail = reply?.message || ''
+        code = reply?.code
         continue
       }
       // The site can't always tell which request an error is for.
@@ -129,24 +166,53 @@ async function deliver(msg) {
   if (answered || (res.ok && !isRequest(msg))) return
   const location = res.headers.get('location')
   throw new Error(
-    res.status === 401 ? 'The site rejected the app password. Download a new file from Agent Connector and install it again.'
+    // Agent Connector's answer when no Authorization header reached WordPress.
+    res.status === 401 && code === 'rest_not_logged_in' ? 'The app password was sent, but it never reached WordPress. The site\'s web server or a proxy removes the Authorization header. Ask the web host to let it through.'
+      : res.status === 401 ? 'The site rejected the app password. Download a new file from Agent Connector and install it again.'
       : location ? `The site redirects its MCP address to ${location}. Download a new file from Agent Connector at the site's current address.`
-      : detail || `The site answered with HTTP ${res.status} and no MCP reply.`
+      : detail || (res.status === 403 && 'The site blocked the request (HTTP 403). A firewall or security plugin may be the cause.')
+        || `The site answered with HTTP ${res.status} and no MCP reply.`
   )
 }
 
+// Why the site couldn't be reached, in plain words where the code has some.
+const UNREACHABLE = {
+  ENOTFOUND: 'its address wasn\'t found. Check the internet connection',
+  EAI_AGAIN: 'its address wasn\'t found. Check the internet connection',
+  ECONNREFUSED: 'nothing is running at that address. Check that the site is up',
+  CERT_HAS_EXPIRED: 'its HTTPS certificate has expired',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'its HTTPS certificate is for another address',
+}
+function unreachable(cause) {
+  const words = UNREACHABLE[cause.code] || (UNTRUSTED.has(cause.code) && 'this computer doesn\'t trust its HTTPS certificate')
+  const code = cause.code || cause.message
+  return `Couldn't reach ${MCP_URL}${words ? `: ${words}` : ''} (${code}).`
+}
+
 async function forward(msg) {
+  // Stop waiting for a request the client cancelled. The site is told too.
+  if (msg.method === 'notifications/cancelled') running.get(msg.params?.requestId)?.cancel()
+
+  const controller = new AbortController()
+  let cancelled = false
+  // MCP doesn't let clients cancel the handshake.
+  if (isRequest(msg) && msg.method !== 'initialize') {
+    running.set(msg.id, { cancel: () => { cancelled = true; controller.abort() } })
+  }
   try {
     if (msg.method === 'initialize') {
       initialize = msg
       session = version = null
     }
-    await deliver(msg)
+    await deliver(msg, controller)
   } catch (error) {
-    const reason = error.cause?.code || error.cause?.message
-    const message = reason ? `Couldn't reach ${MCP_URL} (${reason}).` : error.message
+    // The client no longer expects an answer.
+    if (cancelled) return
+    const message = error.cause ? unreachable(error.cause) : error.message
     console.error(message)
     if (isRequest(msg)) send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message } })
+  } finally {
+    running.delete(msg.id)
   }
 }
 
@@ -176,4 +242,22 @@ process.stdin.on('data', (chunk) => {
   input = lines.pop()
   lines.forEach(receive)
 })
-process.stdin.on('end', () => receive(input))
+
+// The app closes stdin to stop the script. End the session on the site instead
+// of leaving it there to expire, but don't hold up the app for it.
+let closing = false
+async function close() {
+  if (closing) return
+  closing = true
+  if (session) {
+    await fetch(MCP_URL, {
+      method: 'DELETE',
+      headers: { Authorization: MCP_AUTHORIZATION, ...sessionHeaders() },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => {})
+  }
+  process.exit(0)
+}
+process.stdin.on('end', close)
+process.on('SIGTERM', close)
