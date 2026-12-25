@@ -21,10 +21,13 @@ test('OAuth on a local site offers the application password once', () => {
   const https = check('oauth', { isLocal: true, serverUrl: 'https://site.test/mcp' })
   assert.deepEqual(summary(https), ['- Put your site online', '+ HTTPS is on'])
   assert.equal(https[0].offerPassword, true)
+  // Being local is a guess, unlike missing HTTPS.
+  assert.equal(https[0].guess, true)
 
   const http = check('oauth', { isLocal: true, serverUrl: 'http://site.test/mcp' })
   assert.deepEqual(summary(http), ['- Put your site online', '- Turn on HTTPS'])
   assert.deepEqual(http.map((i) => !!i.offerPassword), [true, false])
+  assert.deepEqual(http.map((i) => !!i.guess), [true, false])
 
   const [noPassword] = check('oauth', { isLocal: true, canUsePassword: false })
   assert.equal(noPassword.offerPassword, undefined)

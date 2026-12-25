@@ -1391,7 +1391,7 @@ function GeneratedPasswordNotice({ password }) {
 // The application-password flow: the agent connects with a WordPress application
 // password sent as a Basic auth header (see ../passwordServers.js). Shown first on local environments; also the path for
 // agents that can't complete the OAuth sign-in.
-function AppPasswordFlow({ selectedAgent, status }) {
+function AppPasswordFlow({ selectedAgent }) {
   const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
   const defaultName = `${agentMeta.label} App Password`
 
@@ -1465,7 +1465,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
         <div className="flex items-center gap-4">
           <button
             onClick={handleGenerate}
-            disabled={generating || !status.pwAvailable}
+            disabled={generating}
             className="inline-flex items-center gap-2 px-7 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-base font-semibold rounded-lg transition-colors"
           >
             {generating
@@ -1571,9 +1571,9 @@ function MethodPicker({ method, onSelect }) {
   )
 }
 
-// What's left to fix before connecting. Shown only while something is.
-function Prerequisites({ items, onUsePassword }) {
-  if (!items.length) return null
+// What's left to fix before connecting. `primary` makes the app password the
+// page's main button, for when the setup steps aren't shown.
+function Prerequisites({ items, primary, onUsePassword }) {
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
       <h2 className="px-6 pt-5 pb-3.5 text-sm font-semibold text-gray-900">Before you connect</h2>
@@ -1592,7 +1592,9 @@ function Prerequisites({ items, onUsePassword }) {
             {item.offerPassword && (
               <button
                 onClick={onUsePassword}
-                className="flex-shrink-0 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-50 transition-colors"
+                className={`flex-shrink-0 px-4 py-2 border text-sm font-semibold rounded-lg transition-colors ${primary
+                  ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-500'
+                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}
               >
                 Use app password
               </button>
@@ -1601,6 +1603,26 @@ function Prerequisites({ items, onUsePassword }) {
         ))}
       </ul>
     </div>
+  )
+}
+
+// Holds back the setup steps while they can't work. When that's only a guess,
+// they can still be shown.
+function SetupGate({ items, onUsePassword, children }) {
+  const [showAnyway, setShowAnyway] = useState(false)
+  if (!items.length) return children
+  return (
+    <>
+      <Prerequisites items={items} primary={!showAnyway} onUsePassword={onUsePassword} />
+      {showAnyway ? children : items.every((item) => item.met || item.guess) && (
+        <button
+          onClick={() => setShowAnyway(true)}
+          className="px-1 text-sm font-medium text-indigo-600 hover:text-indigo-500 transition-colors"
+        >
+          Show the steps anyway
+        </button>
+      )}
+    </>
   )
 }
 
@@ -1641,10 +1663,11 @@ function GenerateStep({ selectedAgent, status, onBack }) {
       {hasPicker && <MethodPicker method={method} onSelect={setMethod} />}
 
       <div className="space-y-4">
-        <Prerequisites items={prerequisites(method, site)} onUsePassword={() => setMethod('password')} />
-        {method === 'oauth'
-          ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
-          : <AppPasswordFlow selectedAgent={selectedAgent} status={status} />}
+        <SetupGate key={method} items={prerequisites(method, site)} onUsePassword={() => setMethod('password')}>
+          {method === 'oauth'
+            ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
+            : <AppPasswordFlow selectedAgent={selectedAgent} />}
+        </SetupGate>
       </div>
     </div>
   )

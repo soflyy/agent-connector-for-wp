@@ -1,6 +1,7 @@
 // What a site still needs before an agent can connect with the chosen method.
-// Returns [{ met, title, detail, offerPassword }], unmet ones first, or an
-// empty list when nothing is missing: met items only give context to the rest.
+// Returns [{ met, title, detail, offerPassword, guess }], unmet ones first, or
+// an empty list when nothing is missing: met items only give context to the
+// rest. `guess` marks an unmet item that may be wrong.
 
 const isHttps = (url) => /^https:/i.test(url)
 
@@ -22,6 +23,7 @@ function oauthItems({ agent, serverUrl, isLocal, status }) {
   // A CLI agent runs on this machine, so it can open a local site.
   if (!agent.cli) {
     items.push(isLocal ? {
+      guess: true, // a tunnel can make a local site public
       title: 'Put your site online',
       detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
       passwordDetail: `${agent.label} can't sign in to a site on your own computer or network. An app password works here.`,
