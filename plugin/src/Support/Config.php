@@ -275,14 +275,6 @@ final class Config {
 	}
 
 	/**
-	 * Whether the domain lock is satisfied. True when the lock is disabled, no
-	 * host was ever pinned, or the pinned host still matches the declared host.
-	 */
-	public static function domain_lock_ok(): bool {
-		return null === self::lock_mismatch_reason();
-	}
-
-	/**
 	 * Agent-actionable explanation of a domain-lock mismatch, or null when the
 	 * lock is disabled, unpinned, or satisfied.
 	 *

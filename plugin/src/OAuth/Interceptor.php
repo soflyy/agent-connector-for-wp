@@ -57,15 +57,6 @@ final class Interceptor {
 	}
 
 	/**
-	 * The full OAuth context for the current request.
-	 *
-	 * @return array{client_id?:string,user_id?:int,token_id?:int}
-	 */
-	public static function get_current_context(): array {
-		return self::$current;
-	}
-
-	/**
 	 * Authenticate MCP requests via Bearer token.
 	 *
 	 * @param WP_Error|null|true $result Existing authentication result.

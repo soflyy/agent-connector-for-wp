@@ -18,11 +18,6 @@ import { EMBED, notifyParent } from '../embed'
 // `cli: true` marks an agent that runs on the operator's own machine, so it
 // can reach a local site and needs none of the local-environment caveats.
 // `httpsOnly: true` marks an agent whose OAuth connector refuses http:// URLs.
-//
-// The two video fields are per auth method and are not interchangeable:
-// `videoUrl` walks through the application-password setup, which looks nothing
-// like the OAuth flow. `oauthVideoUrl` is the OAuth walkthrough. While one is
-// empty, those instructions simply show no video link (see Block).
 // Ordered by expected popularity — the first POPULAR_COUNT entries are the
 // picker's collapsed set, so this order is UI, not just cosmetics.
 //
@@ -40,23 +35,23 @@ import { EMBED, notifyParent } from '../embed'
 //
 // `fg` is the brand's own color (black for many), `bg` a light tint behind it.
 const AGENTS = [
-  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', httpsOnly: true },
+  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true },
   // Formerly Cursor. It still reads the .cursor folder.
-  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#084ccf', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#eaf3ff', fg: '#3186ff', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b', videoUrl: '', oauthVideoUrl: '' },
+  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true },
+  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true },
+  { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true },
+  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true },
+  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true },
+  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#084ccf', cli: true },
+  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#eaf3ff', fg: '#3186ff', cli: true },
+  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true },
+  { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b' },
 ]
 
 // ─── OAuth (remote URL) artifact builder ─────────────────────────────────────
@@ -1030,20 +1025,7 @@ function Block({ block }) {
 
       {block.steps?.length > 0 && (
         <div className="border-t border-gray-100 px-6 py-5 space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-gray-500">{block.stepsTitle || 'How to install'}</p>
-            {block.videoUrl && (
-              <a
-                href={block.videoUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex flex-shrink-0 items-center gap-2 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg shadow-sm hover:bg-gray-50 transition-colors"
-              >
-                <Play className="w-4 h-4 text-indigo-500" />
-                Watch video instructions
-              </a>
-            )}
-          </div>
+          <p className="text-sm font-medium text-gray-500">{block.stepsTitle || 'How to install'}</p>
           {/* A timeline: numbered squares joined by a line down to the next step. */}
           <ol>
             {block.steps.map((step, i) => (
@@ -1085,13 +1067,6 @@ function withFirstPrompt(path) {
       stepsTitle: hasSteps ? block.stepsTitle : 'Once connected',
     }
   })
-}
-
-// An agent's video walks through its own setup, so it goes on the first of its
-// own blocks: once, and never on blocks added around them like the .mcpb
-// download.
-function withVideo(blocks, videoUrl) {
-  return videoUrl ? blocks.map((block, i) => (i === 0 ? { ...block, videoUrl } : block)) : blocks
 }
 
 function BlockList({ blocks }) {
@@ -1387,11 +1362,11 @@ function AppPasswordFlow({ agent: agentMeta, connection, onConnect }) {
     return (
       <div className="space-y-6">
         {generated && <GeneratedPasswordNotice password={credentials.password} />}
-        <BlockList blocks={withVideo(passwordBlocks(agentMeta, {
+        <BlockList blocks={passwordBlocks(agentMeta, {
           serverName: initial.serverName,
           serverUrl: initial.serverUrl,
           ...credentials,
-        }), agentMeta.videoUrl)} />
+        })} />
       </div>
     )
   }
@@ -1639,7 +1614,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
       <div className="space-y-4">
         <SetupGate key={method} items={prerequisites(method, site)} onUsePassword={() => setMethod('password')}>
           {method === 'oauth'
-            ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
+            ? <BlockList blocks={agentData?.blocks ?? []} />
             : <AppPasswordFlow agent={agentMeta} connection={connection} onConnect={setConnection} />}
         </SetupGate>
       </div>

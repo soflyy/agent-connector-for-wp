@@ -173,21 +173,6 @@ final class Db {
 		dbDelta( $sql_tokens );
 	}
 
-	/**
-	 * Drop all OAuth tables (uninstall path).
-	 */
-	public static function drop_tables(): void {
-		global $wpdb;
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Intentional DDL for uninstall.
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_tokens" );
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_codes" );
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_clients" );
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-
-		delete_option( self::SCHEMA_VERSION_OPTION );
-	}
-
 	// -------------------------------------------------------------------
 	// Clients.
 	// -------------------------------------------------------------------
@@ -512,29 +497,6 @@ final class Db {
 				'SELECT * FROM %i WHERE access_token_hash = %s AND revoked = 0 AND access_expires_at > %s',
 				self::table_tokens(),
 				$access_hash,
-				gmdate( 'Y-m-d H:i:s' )
-			),
-			ARRAY_A
-		);
-
-		return $row ? $row : null;
-	}
-
-	/**
-	 * Get a live (non-revoked, non-expired) token row by refresh token hash.
-	 *
-	 * @param string $refresh_hash The hashed refresh token.
-	 * @return array<string,mixed>|null
-	 */
-	public static function get_token_by_refresh_hash( string $refresh_hash ): array|null {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
-		$row = $wpdb->get_row(
-			$wpdb->prepare(
-				'SELECT * FROM %i WHERE refresh_token_hash = %s AND revoked = 0 AND refresh_expires_at > %s',
-				self::table_tokens(),
-				$refresh_hash,
 				gmdate( 'Y-m-d H:i:s' )
 			),
 			ARRAY_A
