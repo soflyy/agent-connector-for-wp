@@ -11,39 +11,9 @@ import { api, initial, DEMO_URL } from '../api'
 import { basicAuth, downloadMcpb } from '../mcpb'
 import mcpbBridge from '../mcpbBridge.js?raw'
 import { downloadChatgptPlugin } from '../chatgptPlugin'
-import { prerequisites } from '../prerequisites'
+import { prerequisites, siteReach } from '../prerequisites'
 import { claudeCodeAdd, claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
-
-// On local environments the site isn't reachable over the internet, so OAuth
-// only works for agents running on the same machine (CLI tools); hosted
-// agents can't complete the flow. The Connect page defaults to the
-// application password there and lists what OAuth is missing (see
-// ../prerequisites.js), but still allows it. Everywhere else OAuth is the default.
-//
-// CLI agents are exempt from all of that: they run on the same machine as the
-// site, so localhost resolves for them and the sign-in completes normally.
-// Showing them a "may not work locally" caveat would just be wrong (see the
-// `cli` flag on AGENTS below).
-function isLocalHostname(rawHost) {
-  const host = String(rawHost).toLowerCase().replace(/^\[|\]$/g, '')
-  if (!host) return false
-  // localhost itself and any *.localhost / *.local / *.test domain.
-  if (host === 'localhost') return true
-  if (/\.(localhost|local|test)$/.test(host)) return true
-  // Loopback addresses.
-  if (host === '::1' || host === '0.0.0.0' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true
-  // Private LAN ranges, not reachable from the internet either.
-  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(host)
-}
-
-function isLocalEnvironment() {
-  if (initial.envType === 'local') return true
-  const hosts = []
-  try { hosts.push(new URL(initial.serverUrl).hostname) } catch {}
-  if (window.location?.hostname) hosts.push(window.location.hostname)
-  return hosts.some(isLocalHostname)
-}
 
 // `cli: true` marks an agent that runs on the operator's own machine, so it
 // can reach a local site and needs none of the local-environment caveats.
@@ -1645,7 +1615,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // OAuth is the default. Where it can't work (say, a hosted agent and a local
   // site), the application password leads instead, though OAuth stays
   // selectable: being local is only a guess.
-  const site = { agent: agentMeta, serverUrl: initial.serverUrl, isLocal: isLocalEnvironment(), canUsePassword, status }
+  const site = { agent: agentMeta, serverUrl: initial.serverUrl, reach: siteReach(initial.serverUrl, initial.envType), canUsePassword, status }
   const [method, setMethod] = useState(() => (
     passwordOnly || (canUsePassword && prerequisites('oauth', site).length) ? 'password' : 'oauth'
   ))

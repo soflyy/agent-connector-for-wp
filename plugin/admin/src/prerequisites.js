@@ -5,11 +5,49 @@
 
 const isHttps = (url) => /^https:/i.test(url)
 
-export function prerequisites(method, { agent, serverUrl, isLocal, canUsePassword, status }) {
+// Whether apps that connect from the internet (Claude, ChatGPT, Gemini) can
+// open the site, judged by the address they would be given:
+//   'local'   - the address can't be opened from the internet, whoever asks;
+//   'maybe'   - the address looks public, but WordPress says the site is local;
+//   'unknown' - nothing says it's local. That doesn't prove it's online: a
+//               firewall, a VPN or a hosts file entry can't be seen from here.
+// Command-line agents run on the same computer, so none of this applies to
+// them (see the `cli` flag in Connect.jsx).
+export function siteReach(serverUrl, envType) {
+  let host = ''
+  try { host = new URL(serverUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '') } catch {}
+  if (host && isPrivateHost(host)) return 'local'
+  return envType === 'local' ? 'maybe' : 'unknown'
+}
+
+// Names that are never on the public internet: reserved by RFC 2606, 6761,
+// 6762, 7686 and 8375, ICANN's .internal, and .home and .corp, which ICANN
+// won't hand out.
+const PRIVATE_NAMES = /(^|\.)(localhost|local|test|example|invalid|internal|onion|home|corp|home\.arpa)$/
+// Public names that developer tools point at this computer (127.0.0.1).
+const LOOPBACK_NAMES = /(^|\.)(ddev\.site|lndo\.site|lvh\.me|localtest\.me)$/
+
+function isPrivateHost(host) {
+  if (host.includes(':')) {
+    // IPv6: unspecified, loopback, unique local (fc00::/7), link-local (fe80::/10).
+    return host === '::' || host === '::1' || /^f[cd]/.test(host) || /^fe[89ab]/.test(host)
+  }
+  const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/)
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])]
+    return a === 0 || a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 169 && b === 254) // link-local
+      || (a === 100 && b >= 64 && b <= 127) // shared by carriers and VPNs such as Tailscale
+  }
+  // A name without a dot only means something on its own network.
+  return !host.includes('.') || PRIVATE_NAMES.test(host) || LOOPBACK_NAMES.test(host)
+}
+
+export function prerequisites(method, { agent, serverUrl, reach, canUsePassword, status }) {
   // OAuth can't work yet, but the other method can: offer it once.
   const offer = method === 'oauth' && canUsePassword
   const items = method === 'oauth'
-    ? oauthItems({ agent, serverUrl, isLocal, status })
+    ? oauthItems({ agent, serverUrl, reach, status })
     : passwordItems({ serverUrl, status })
   // passwordDetail is only for choosing the wording below.
   const unmet = items.filter((item) => !item.met).map(({ passwordDetail, ...item }, i) => (
@@ -19,16 +57,26 @@ export function prerequisites(method, { agent, serverUrl, isLocal, canUsePasswor
   return [...unmet, ...items.filter((item) => item.met)]
 }
 
-function oauthItems({ agent, serverUrl, isLocal, status }) {
+function oauthItems({ agent, serverUrl, reach, status }) {
   const items = []
   // A CLI agent runs on this machine, so it can open a local site.
   if (!agent.cli) {
-    items.push(isLocal ? {
-      guess: true, // a tunnel can make a local site public
-      title: 'Put your site online',
-      detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
-      passwordDetail: `${agent.label} can't sign in to a site on your own computer or network.`,
-    } : { met: true, title: 'Your site is online' })
+    // Nothing is said when the site isn't known to be local: whether it's
+    // really online can't be checked from here (see siteReach()).
+    if (reach === 'local') {
+      items.push({
+        guess: true, // a tunnel can make a local site public
+        title: 'Put your site online',
+        detail: `${agent.label} can't open a site on your own computer or network. Connect your live site instead.`,
+        passwordDetail: `${agent.label} can't sign in to a site on your own computer or network.`,
+      })
+    } else if (reach === 'maybe') {
+      items.push({
+        guess: true,
+        title: 'Check that your site is online',
+        detail: `WordPress reports this as a local site. ${agent.label} can't open a site on your own computer or network.`,
+      })
+    }
   }
   // The plugin keeps OAuth off on a public site without HTTPS, and some agents
   // refuse http:// URLs anywhere.
