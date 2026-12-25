@@ -53,6 +53,12 @@ final class ConnectionPage {
 	}
 
 	public function register_menu(): void {
+		// The same people abilities run for (super admins): the screens change
+		// what agents can do and show what they sent and received.
+		if ( ! Config::has_admin_access() ) {
+			return;
+		}
+
 		$this->hook_suffix = (string) add_menu_page(
 			__( 'Agent Connector', 'agent-connector' ),
 			__( 'Agent Connector', 'agent-connector' ),
@@ -185,7 +191,7 @@ final class ConnectionPage {
 	}
 
 	public function render_page(): void {
-		if ( ! current_user_can( Config::CAP ) ) {
+		if ( ! Config::has_admin_access() ) {
 			return;
 		}
 		echo '<div id="agent-connector-for-wp-app"></div>';

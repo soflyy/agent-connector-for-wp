@@ -10,6 +10,7 @@ declare( strict_types=1 );
 namespace AgentConnectorForWp\Rest;
 
 use AgentConnectorForWp\Observability\EventsTable;
+use AgentConnectorForWp\OAuth\Clients as OAuthClients;
 use AgentConnectorForWp\OAuth\Db as OAuthDb;
 use AgentConnectorForWp\Support\ApplicationPasswords;
 use AgentConnectorForWp\Support\Config;
@@ -166,10 +167,13 @@ final class SettingsController extends WP_REST_Controller {
 				'callback'            => array( $this, 'revoke_oauth_client' ),
 				'permission_callback' => array( $this, 'check_permission' ),
 				'args'                => array(
+					// Not sanitize_text_field(): it strips percent-encoded
+					// octets, so a metadata-document client_id containing
+					// any would no longer match its own rows.
 					'client_id' => array(
 						'type'              => 'string',
 						'required'          => true,
-						'sanitize_callback' => 'sanitize_text_field',
+						'sanitize_callback' => array( OAuthClients::class, 'sanitize_id' ),
 					),
 				),
 			)
@@ -186,8 +190,13 @@ final class SettingsController extends WP_REST_Controller {
 		);
 	}
 
+	/**
+	 * Everything here is for the people abilities run for, and no one else:
+	 * these routes change what agents can do and return the debug log, which
+	 * holds whatever an agent sent and received.
+	 */
 	public function check_permission(): bool {
-		return current_user_can( Config::CAP );
+		return Config::has_admin_access();
 	}
 
 	public function get_status( WP_REST_Request $request ): WP_REST_Response {
@@ -295,9 +304,12 @@ final class SettingsController extends WP_REST_Controller {
 			return new WP_Error( 'pw_failed', __( 'Failed to generate an application password.', 'agent-connector' ), array( 'status' => 500 ) );
 		}
 
-		$result               = Connection::build_artifacts( $user->user_login, $password );
-		$result['password']   = $password;
-		return new WP_REST_Response( $result );
+		return new WP_REST_Response(
+			array(
+				'username' => $user->user_login,
+				'password' => $password,
+			)
+		);
 	}
 
 	public function get_registered_abilities( WP_REST_Request $request ): WP_REST_Response {
@@ -491,13 +503,18 @@ final class SettingsController extends WP_REST_Controller {
 	 *
 	 * @param WP_REST_Request $request The incoming REST request.
 	 */
-	public function revoke_oauth_client( WP_REST_Request $request ): WP_REST_Response {
+	public function revoke_oauth_client( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		OAuthDb::maybe_create();
 
 		$client_id = (string) $request->get_param( 'client_id' );
-		$revoked   = OAuthDb::revoke_all_for_client( $client_id );
+		$revoked   = '' === $client_id ? 0 : OAuthDb::revoke_all_for_client( $client_id );
+		$deleted   = '' !== $client_id && OAuthDb::delete_client( $client_id );
 
-		OAuthDb::delete_client( $client_id );
+		// Never report a disconnect that didn't happen: the app would keep
+		// its access while the operator believes it's gone.
+		if ( ! $deleted && 0 === $revoked ) {
+			return new WP_Error( 'not_found', __( 'That app was not found, so nothing was disconnected. Reload the page and try again.', 'agent-connector' ), array( 'status' => 404 ) );
+		}
 
 		return new WP_REST_Response(
 			array(

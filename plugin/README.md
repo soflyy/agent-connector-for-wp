@@ -112,17 +112,18 @@ Connection** in wp-admin, pick your agent, and follow its steps. There are two
 ways to connect:
 
 - **OAuth sign-in**, for agents that support it (Claude, ChatGPT, Gemini,
-  Cursor, VS Code, Codex and other remote MCP clients): add this site's MCP
+  Grok Build, VS Code, Codex and other remote MCP clients): add this site's MCP
   server URL to the agent, then approve the connection on this site's consent
   page. Needs HTTPS (or a local site). See and revoke these connections under
   **Settings → Connections**.
-- **Application password**, for command-line and desktop agents: the plugin
-  mints a WordPress application password for your account and gives you a
-  ready-to-paste command, config snippet or prompt. These run
+- **Application password**, mostly for command-line and desktop agents: the
+  plugin mints a WordPress application password for your account and gives you
+  a ready-to-paste command or config, or a file to install (Claude Desktop and
+  ChatGPT). Agents connect straight to the site and send the password as a
+  Basic auth header, so there's nothing else to install. The exceptions are
+  Grok Build and apps that only run local MCP servers: those use
   [`@automattic/mcp-wordpress-remote`](https://www.npmjs.com/package/@automattic/mcp-wordpress-remote),
-  a small stdio MCP proxy the agent starts locally via `npx` (so the client
-  needs Node.js). It authenticates with the application password, passed as
-  `WP_API_PASSWORD` alongside `WP_API_URL` and `WP_API_USERNAME`.
+  a small proxy started with `npx`, which needs Node.js.
 
 The application password is shown only once, embedded in those snippets, so
 copy it right away. Treat it like an SSH key; revoke it from **Users → Profile →

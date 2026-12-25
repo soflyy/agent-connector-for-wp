@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatgptPluginFiles, pluginVersion } from './chatgptPlugin.js'
+import { chatgptPluginFiles } from './chatgptPlugin.js'
+import { bundleVersion } from './mcpb.js'
 
 const site = {
   serverName: 'lume-studio-wp',
@@ -60,7 +61,7 @@ test('missing prompts do not create an invalid native default prompt', () => {
 test('each download has a higher version than earlier ones, for both sign-in methods', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
   const patch = (version) => Number(version.match(/^1\.0\.(\d+)$/)[1])
-  assert.ok(patch(pluginVersion()) > 1)
+  assert.ok(patch(bundleVersion()) > 1)
   for (const password of [undefined, 'test-only']) {
     const first = readPackage({ ...site, password }).manifest.version
     t.mock.timers.tick(1000)

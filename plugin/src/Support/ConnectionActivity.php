@@ -135,9 +135,9 @@ final class ConnectionActivity {
 	/**
 	 * Display name for the agent from MCP `clientInfo`. Well-known clients get
 	 * their product name (their `name` is often a slug); anything else uses
-	 * `title`, then `name`, as given. The application-password path goes
-	 * through the mcp-wordpress-remote proxy, which forwards the agent's own
-	 * `initialize`, so this works for both auth methods.
+	 * `title`, then `name`, as given. Where something sits between the agent
+	 * and the site (the .mcpb bridge, the mcp-wordpress-remote proxy), it
+	 * forwards the agent's own `initialize`, so this works for every setup.
 	 *
 	 * @param mixed $client_info The `params.clientInfo` object.
 	 */
@@ -149,7 +149,7 @@ final class ConnectionActivity {
 		$known = array(
 			'claude-ai'             => 'Claude',
 			'claude-code'           => 'Claude Code',
-			'cursor-vscode'         => 'Cursor',
+			'cursor-vscode'         => 'Grok Build', // Formerly Cursor.
 			'visual studio code'    => 'VS Code',
 			'codex-mcp-client'      => 'Codex',
 			'openai-mcp'            => 'ChatGPT',

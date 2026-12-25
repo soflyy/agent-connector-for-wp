@@ -256,12 +256,12 @@ add_action(
 		// remote connectors) authenticate directly over Streamable HTTP with
 		// Bearer tokens — discovery (.well-known), dynamic client registration,
 		// admin-only consent, PKCE code exchange, refresh rotation, and a
-		// Bearer interceptor on the /mcp/ routes. Application-password auth
-		// via the mcp-wordpress-remote proxy keeps working unchanged; the
-		// interceptor only engages when it sees an Authorization header (or
-		// no auth at all, where its 401 advertises the OAuth flow). Consent
-		// is restricted to administrators (Config::has_admin_access) because
-		// tokens front root-equivalent abilities. See src/OAuth/Server.php.
+		// Bearer interceptor on the /mcp/ routes. Application passwords
+		// (Basic auth) are left to core; the interceptor only engages when
+		// it sees a Bearer token, or no valid login at all, where its 401
+		// advertises the OAuth flow. Consent is restricted to administrators
+		// (Config::has_admin_access) because tokens front root-equivalent
+		// abilities. See src/OAuth/Server.php.
 		//
 		// Gated behind the transport check core applies to Application
 		// Passwords (HTTPS or a local environment) — plain HTTP on a public
