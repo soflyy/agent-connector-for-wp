@@ -37,11 +37,11 @@ import { EMBED, notifyParent } from '../embed'
 const AGENTS = [
   { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', httpsOnly: true },
   { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true },
   // Formerly Cursor. It still reads the .cursor folder.
   { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true },
   { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true },
   { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true },
-  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true },
   { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true },
   { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true },
@@ -136,6 +136,7 @@ const PASSWORD_SETUPS = {
     button: 'Download ChatGPT plugin',
     download: downloadChatgptPlugin,
     steps: chatgptPluginSteps(),
+    video: connectVideo('chatgpt-plugin-instructions.mp4', 'chatgpt/plugin-video-poster.webp', 'How to add your site to ChatGPT with the plugin file'),
     value: sitePlugin(p),
   }, { ...chatgptPasswordBlock(p), manual: true }],
   cursor: (p) => [configBlock('~/.cursor/mcp.json', { mcpServers: { [p.serverName]: proxyServer(p) } }, [
@@ -386,6 +387,7 @@ function buildOAuth(serverName, serverUrl) {
     'cursor': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Grok Build',
       value: cursorDeeplink,
+      video: connectVideo('grok-build-instructions.mp4', 'cursor/video-poster.webp', 'How to add your site to Grok Build'),
       steps: [
         shot('cursor/install', 'Click <strong>Add to Grok Build</strong> above. When Grok Build asks <strong>Install MCP server?</strong>, click <strong>Install</strong>', 'Install MCP server dialog'),
         shot('cursor/connect', 'In <strong>Customize</strong> → <strong>MCPs</strong>, click <strong>Authenticate</strong> on the server', 'Customize → MCPs → Authenticate'),
