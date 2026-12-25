@@ -67,22 +67,24 @@ function isLocalEnvironment() {
 // download (see ../mcpb.js). `passwordOnly: true` marks
 // an entry the OAuth flow can't serve, so the method picker is skipped;
 // `oauthOnly: true` is the reverse, for hosted apps that only take a URL.
+//
+// `fg` is the brand's own color (black for many), `bg` a light tint behind it.
 const AGENTS = [
-  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', mcpb: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', mcpb: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   // Formerly Cursor. It still reads the .cursor folder.
-  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f3e8ff', fg: '#7c3aed', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#e6fbf4', fg: '#0d9488', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#1d4ed8', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f1f5f9', fg: '#334155', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#fef3c7', fg: '#b45309', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#e0f2fe', fg: '#0369a1', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#fdf2f8', fg: '#db2777', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#084ccf', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#eaf3ff', fg: '#3186ff', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#f4f4f5', fg: '#000000', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, mcpb: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b', videoUrl: '', oauthVideoUrl: '' },
 ]
