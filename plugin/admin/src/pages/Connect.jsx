@@ -1392,7 +1392,7 @@ function GeneratedPasswordNotice({ password }) {
 // The application-password flow: the agent connects with a WordPress application
 // password sent as a Basic auth header (see ../passwordServers.js). Shown first on local environments; also the path for
 // agents that can't complete the OAuth sign-in.
-function AppPasswordFlow({ selectedAgent }) {
+function AppPasswordFlow({ selectedAgent, connection, onConnect }) {
   const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
   const defaultName = `${agentMeta.label} App Password`
 
@@ -1401,16 +1401,13 @@ function AppPasswordFlow({ selectedAgent }) {
   const [existingPw, setExistingPw] = useState('')
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
-  const [generatedPassword, setGeneratedPassword] = useState(null)
-  const [connection, setConnection] = useState(null) // { username, password }
 
   async function handleGenerate() {
     setGenerating(true)
     setError(null)
     try {
       const data = await api.generate({ name })
-      setGeneratedPassword(data.password)
-      setConnection({ username: data.username, password: data.password })
+      onConnect({ username: data.username, password: data.password, generated: true })
       notifyParent('credentials-generated', { method: 'password' })
     } catch (e) {
       setError(e.message)
@@ -1420,17 +1417,18 @@ function AppPasswordFlow({ selectedAgent }) {
   }
 
   function handleUseExisting() {
-    setConnection({ username: initial.username, password: existingPw })
+    onConnect({ username: initial.username, password: existingPw })
   }
 
   if (connection) {
+    const { generated, ...credentials } = connection
     return (
       <div className="space-y-6">
-        {generatedPassword && <GeneratedPasswordNotice password={generatedPassword} />}
+        {generated && <GeneratedPasswordNotice password={credentials.password} />}
         <BlockList blocks={withVideo(passwordBlocks(agentMeta, {
           serverName: initial.serverName,
           serverUrl: initial.serverUrl,
-          ...connection,
+          ...credentials,
         }), agentMeta.videoUrl)} />
       </div>
     )
@@ -1646,6 +1644,10 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   const oauthWorks = !prerequisites('oauth', site).length
   const [method, setMethod] = useState(passwordOnly || (!oauthWorks && canUsePassword) ? 'password' : 'oauth')
 
+  // { username, password, generated }. Kept here so that switching tabs doesn't
+  // lose a password that WordPress won't show again.
+  const [connection, setConnection] = useState(null)
+
   const hasPicker = !passwordOnly && !oauthOnly
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
@@ -1667,7 +1669,7 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         <SetupGate key={method} items={prerequisites(method, site)} onUsePassword={() => setMethod('password')}>
           {method === 'oauth'
             ? <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
-            : <AppPasswordFlow selectedAgent={selectedAgent} />}
+            : <AppPasswordFlow selectedAgent={selectedAgent} connection={connection} onConnect={setConnection} />}
         </SetupGate>
       </div>
     </div>
