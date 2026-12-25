@@ -1546,24 +1546,32 @@ const AUTH_METHODS = [
 function MethodPicker({ method, onSelect }) {
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="How to connect" className="flex gap-1 p-1 rounded-xl bg-gray-200">
-        {AUTH_METHODS.map(({ id, label, Icon }) => {
-          const isSelected = method === id
-          return (
-            <button
-              key={id}
-              onClick={() => onSelect(id)}
-              aria-pressed={isSelected}
-              className={[
-                'flex flex-1 items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold',
-                isSelected ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900',
-              ].join(' ')}
-            >
-              <Icon className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
-              {label}
-            </button>
-          )
-        })}
+      <div className="p-1 rounded-xl bg-gray-200">
+        <div role="group" aria-label="How to connect" className="relative grid grid-cols-2">
+          {/* One background that slides. Fading one per tab turns both gray halfway. */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 w-1/2 rounded-lg bg-white shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none"
+            style={{ transform: `translateX(${AUTH_METHODS.findIndex(({ id }) => id === method) * 100}%)` }}
+          />
+          {AUTH_METHODS.map(({ id, label, Icon }) => {
+            const isSelected = method === id
+            return (
+              <button
+                key={id}
+                onClick={() => onSelect(id)}
+                aria-pressed={isSelected}
+                className={[
+                  'relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors duration-200',
+                  isSelected ? 'text-gray-900' : 'text-gray-600 hover:text-gray-900',
+                ].join(' ')}
+              >
+                <Icon className={`w-4 h-4 flex-shrink-0 transition-colors duration-200 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
+                {label}
+              </button>
+            )
+          })}
+        </div>
       </div>
       <p className="px-1 text-sm text-gray-500" style={{ textWrap: 'pretty' }}>
         {AUTH_METHODS.find(({ id }) => id === method).description}
