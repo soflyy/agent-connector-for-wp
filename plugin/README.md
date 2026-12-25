@@ -112,7 +112,7 @@ Connection** in wp-admin, pick your agent, and follow its steps. There are two
 ways to connect:
 
 - **OAuth sign-in**, for agents that support it (Claude, ChatGPT, Gemini,
-  Cursor, VS Code, Codex and other remote MCP clients): add this site's MCP
+  Grok Build, VS Code, Codex and other remote MCP clients): add this site's MCP
   server URL to the agent, then approve the connection on this site's consent
   page. Needs HTTPS (or a local site). See and revoke these connections under
   **Settings → Connections**.
@@ -121,7 +121,7 @@ ways to connect:
   a ready-to-paste command or config, or a file to install (Claude Desktop and
   ChatGPT). Agents connect straight to the site and send the password as a
   Basic auth header, so there's nothing else to install. The exceptions are
-  Cursor and apps that only run local MCP servers: those use
+  Grok Build and apps that only run local MCP servers: those use
   [`@automattic/mcp-wordpress-remote`](https://www.npmjs.com/package/@automattic/mcp-wordpress-remote),
   a small proxy started with `npx`, which needs Node.js.
 

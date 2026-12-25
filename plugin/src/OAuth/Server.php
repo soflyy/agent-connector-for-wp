@@ -569,7 +569,7 @@ final class Server {
 		 * Filters the origins allowed to make cross-origin OAuth/MCP requests.
 		 *
 		 * Defaults cover the popular browser-based agent clients. Native/desktop
-		 * clients (Claude Desktop, Cursor, VS Code, etc.) don't send an Origin
+		 * clients (Claude Desktop, Grok Build, VS Code, etc.) don't send an Origin
 		 * header, so they are unaffected by CORS and need no entry here.
 		 *
 		 * @param string[] $origins Allowed origins (scheme + host, no trailing slash).
@@ -613,7 +613,7 @@ final class Server {
 	 * The handlers return WP_Error, which the REST API renders as
 	 * {code, message, data}. OAuth clients expect {error, error_description}
 	 * (RFC 6749 §5.2 for the token endpoint, RFC 7591 §3.2.2 for
-	 * registration) and treat anything else as unreadable; Cursor, for
+	 * registration) and treat anything else as unreadable; Grok Build, for
 	 * example, reports "Invalid OAuth error response" instead of the reason.
 	 *
 	 * @param mixed           $response The dispatched response.

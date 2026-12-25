@@ -6,8 +6,8 @@
 //
 // The exceptions still go through the mcp-wordpress-remote proxy, run with npx
 // (so they need Node.js):
-// - Cursor starts the OAuth sign-in whenever a server offers one, even with an
-//   Authorization header configured, and this site does.
+// - Grok Build (formerly Cursor) starts the OAuth sign-in whenever a server
+//   offers one, even with an Authorization header configured, and this site does.
 //   https://forum.cursor.com/t/mcp-headers-config-ignored-when-server-has-oauth-discovery/156054
 // - "Other" offers it as a fallback, for apps that only run local servers.
 

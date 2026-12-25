@@ -149,7 +149,7 @@ final class ConnectionActivity {
 		$known = array(
 			'claude-ai'             => 'Claude',
 			'claude-code'           => 'Claude Code',
-			'cursor-vscode'         => 'Cursor',
+			'cursor-vscode'         => 'Grok Build', // Formerly Cursor.
 			'visual studio code'    => 'VS Code',
 			'codex-mcp-client'      => 'Codex',
 			'openai-mcp'            => 'ChatGPT',

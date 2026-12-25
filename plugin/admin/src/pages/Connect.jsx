@@ -70,7 +70,8 @@ function isLocalEnvironment() {
 const AGENTS = [
   { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', mcpb: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'cursor',         label: 'Cursor',          Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
+  // Formerly Cursor. It still reads the .cursor folder.
+  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: '', oauthVideoUrl: '' },
   { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
@@ -144,9 +145,9 @@ const configBlock = (title, config, steps, extra = {}) => ({
 // instead (see passwordBlocks).
 const PASSWORD_SETUPS = {
   cursor: (p) => [configBlock('~/.cursor/mcp.json', { mcpServers: { [p.serverName]: proxyServer(p) } }, [
-    shot('cursor/password-customize', 'In Cursor, click <strong>Customize</strong> in the sidebar', 'Customize in the Cursor sidebar'),
+    shot('cursor/password-customize', 'In Grok Build, click <strong>Customize</strong> in the sidebar', 'Customize in the Grok Build sidebar'),
     shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
-    shot('cursor/password-file', 'Cursor opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
+    shot('cursor/password-file', 'Grok Build opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
   ], { hint: 'Requires Node.js.' })],
   'claude-code': (p) => [{
     kind: 'command', title: 'Terminal command',
@@ -380,7 +381,7 @@ function buildOAuth(serverName, serverUrl) {
   // and starts the sign-in itself.
   const codexCliHttp = `codex mcp add ${shellArg(serverName)} --url ${shellArg(serverUrl)}`
 
-  // VS Code takes { name, type: 'http', url }; Cursor's install link carries
+  // VS Code takes { name, type: 'http', url }; Grok Build's install link carries
   // only the inner server entry, base64-encoded.
   const vscodeDeeplink = 'vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: serverName, type: 'http', url: serverUrl }))
   const cursorDeeplink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(serverName)}&config=${encodeURIComponent(btoa(JSON.stringify({ url: serverUrl })))}`
@@ -424,16 +425,16 @@ function buildOAuth(serverName, serverUrl) {
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
-      kind: 'deeplink', title: 'One-click install', button: 'Add to Cursor',
+      kind: 'deeplink', title: 'One-click install', button: 'Add to Grok Build',
       value: cursorDeeplink,
       steps: [
-        shot('cursor/install', 'Click <strong>Add to Cursor</strong> above. When Cursor asks <strong>Install MCP server?</strong>, click <strong>Install</strong>', 'Install MCP server dialog'),
+        shot('cursor/install', 'Click <strong>Add to Grok Build</strong> above. When Grok Build asks <strong>Install MCP server?</strong>, click <strong>Install</strong>', 'Install MCP server dialog'),
         shot('cursor/connect', 'In <strong>Customize</strong> → <strong>MCPs</strong>, click <strong>Authenticate</strong> on the server', 'Customize → MCPs → Authenticate'),
         authorizeStep('cursor'),
       ],
     }, {
       kind: 'json', title: 'mcp.json', manual: true,
-      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Cursor, then click <strong>Authenticate</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
+      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Grok Build, then click <strong>Authenticate</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
       value: json({ mcpServers: { [serverName]: { url: serverUrl } } }),
     }],
     'claude-code': [{
