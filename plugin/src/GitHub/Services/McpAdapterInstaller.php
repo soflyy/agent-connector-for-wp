@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * WordPress only checks that header on activation, so a GitHub install that
  * updates in place is left with no MCP server.
  *
- * When the adapter is missing, this schedules a one-off cron job that installs
+ * When the adapter is missing and Agent Connector is on, this schedules a one-off cron job that installs
  * MCP Adapter from wordpress.org (unless file changes are disallowed) and
  * activates it, network-wide when Agent Connector is. It tries once per
  * Agent Connector version; if that fails, Admin\McpAdapterNotice still tells
@@ -44,7 +44,9 @@ final class McpAdapterInstaller {
 
 	/**
 	 * Hook the cron job, and schedule it when the adapter is missing. Call
-	 * from plugins_loaded, once every active plugin has been included.
+	 * from plugins_loaded, once every active plugin has been included, and only
+	 * while Agent Connector is on: a job scheduled before it was switched off
+	 * then finds no callback and does nothing.
 	 */
 	public function register(): void {
 		add_action( self::HOOK, array( self::class, 'run' ) );

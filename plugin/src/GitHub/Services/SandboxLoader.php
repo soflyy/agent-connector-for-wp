@@ -31,8 +31,9 @@ defined( 'ABSPATH' ) || exit;
 final class SandboxLoader {
 
 	/**
-	 * Query parameter to force safe mode for a single request without writing a
-	 * marker (e.g. to load wp-admin and clear a marker manually).
+	 * Query parameter with which a logged-in administrator forces safe mode for
+	 * a single request without writing a marker (e.g. to load wp-admin while a
+	 * sandbox file misbehaves without crashing).
 	 */
 	private const SAFE_MODE_PARAM = 'acfw_safe_mode';
 
@@ -93,7 +94,9 @@ final class SandboxLoader {
 
 	/**
 	 * Whether this request should run in safe mode: a persisted `.crashed` marker
-	 * exists, or safe mode was forced via the query parameter.
+	 * exists, or an administrator forced safe mode via the query parameter.
+	 * Anyone else could otherwise switch the site's sandbox code off for
+	 * their own requests.
 	 */
 	public function is_safe_mode(): bool {
 		if ( file_exists( $this->crashed_marker_path() ) ) {
@@ -101,7 +104,15 @@ final class SandboxLoader {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only toggle, no state change.
-		return isset( $_GET[ self::SAFE_MODE_PARAM ] ) && '1' === $_GET[ self::SAFE_MODE_PARAM ];
+		if ( ! isset( $_GET[ self::SAFE_MODE_PARAM ] ) || '1' !== $_GET[ self::SAFE_MODE_PARAM ] ) {
+			return false;
+		}
+
+		// Read the login cookie directly: this runs on plugins_loaded, and
+		// asking for the current user this early would fix it for the rest of
+		// the request, before other plugins have hooked their own sign-ins.
+		$user_id = (int) wp_validate_auth_cookie( '', 'logged_in' );
+		return $user_id > 0 && user_can( $user_id, Config::CAP );
 	}
 
 	/**
