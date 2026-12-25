@@ -384,7 +384,8 @@ function buildOAuth(serverName, serverUrl) {
     // The video adds the server by hand, with the URL from here. The plugin
     // is for the application password, which would otherwise be typed in.
     'chatgpt': [{
-      ...guide,
+      kind: 'video',
+      videoCopy: serverUrl,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
@@ -982,7 +983,8 @@ function Block({ block }) {
   // What to copy or click comes first; the instructions follow it.
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-      <div className="p-6 space-y-3">
+      {/* A `video` block is only its video: no install card above it. */}
+      {block.kind !== 'video' && <div className="p-6 space-y-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <span className="text-gray-400">{titleIcon}</span>
           {block.title}
@@ -1007,10 +1009,10 @@ function Block({ block }) {
         ) : (
           <CodeContent block={block} />
         )}
-      </div>
+      </div>}
 
       {block.video && (
-        <div className="relative border-t border-gray-100 px-6 py-5 space-y-4">
+        <div className={`relative px-6 py-5 space-y-4 ${block.kind === 'video' ? '' : 'border-t border-gray-100'}`}>
           {/* The video is an alternative to the button above, not its next step. */}
           {block.videoIsAlternative && (
             <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-white px-3 text-sm font-medium text-gray-500">or</span>
