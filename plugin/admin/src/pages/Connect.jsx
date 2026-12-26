@@ -72,12 +72,6 @@ const AGENTS = [
 const STEP_SCREENSHOTS = {
   'claude-code/authorize': 'claude-code/01-authorize.webp',
   'codex-cli/authorize': 'codex-cli/01-authorize.webp',
-  'cursor/password-customize': 'cursor/password-01-customize.webp',
-  'cursor/password-new': 'cursor/password-02-new-mcp-server.webp',
-  'cursor/password-file': 'cursor/password-03-mcp-json.webp',
-  'cursor/install': 'cursor/01-install.webp',
-  'cursor/connect': 'cursor/02-authenticate.webp',
-  'cursor/authorize': 'cursor/03-authorize.webp',
   'vscode-copilot/authorize': 'vscode-copilot/01-authorize.webp',
   'cline/authorize': 'cline/01-authorize.webp',
   'windsurf/authorize': 'windsurf/01-authorize.webp',
@@ -121,8 +115,8 @@ const mcpbBlock = (p, button, hint) => ({
 // Steps that the OAuth and the application-password setups share.
 const GOOSE_EXTENSIONS_STEP = shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension')
 const ANTIGRAVITY_CONFIG_STEPS = [
-  shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-  shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+  shot('antigravity/settings', 'In Antigravity, click <strong>Plugins</strong> in the sidebar, then <strong>Installed</strong>', 'Plugins → Installed'),
+  shot('antigravity/open-config', 'In the <strong>MCP Servers</strong> header, click <strong>Copy Config File Path</strong> and open that file (<code>~/.gemini/config/mcp_config.json</code>)', 'MCP Servers → Copy Config File Path'),
 ]
 
 // Application-password setup per agent: the blocks to show, given the server's
@@ -164,10 +158,12 @@ const PASSWORD_SETUPS = {
       'Restart Codex CLI',
     ],
   }],
-  'vscode-copilot': (p) => [configBlock('mcp.json', { servers: { [p.serverName]: directServer('vscode-copilot', p) } }, [
-    'Open the Command Palette and run <strong>MCP: Open User Configuration</strong>',
-    pasteInto('servers'),
-    'Save the file. VS Code starts the server, and Copilot can use it in agent mode',
+  // VS Code's own profile mcp.json (`servers`) goes away with the Local
+  // harness in February 2027; Copilot's file is the one to write to.
+  'vscode-copilot': (p) => [configBlock('~/.copilot/mcp-config.json', { mcpServers: { [p.serverName]: directServer('vscode-copilot', p) } }, [
+    'Open <code>~/.copilot/mcp-config.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save the file. In VS Code, run <strong>Chat: Open Customizations</strong> from the Command Palette and check the server under <strong>MCP Servers</strong>',
   ])],
   cline: (p) => [configBlock('cline_mcp_settings.json', { mcpServers: { [p.serverName]: directServer('cline', p) } }, [
     'In the Cline panel, open the MCP servers settings and choose to edit <code>cline_mcp_settings.json</code>',
@@ -177,16 +173,16 @@ const PASSWORD_SETUPS = {
   windsurf: (p) => [configBlock('~/.config/devin/mcp_config.json', { mcpServers: { [p.serverName]: directServer('windsurf', p) } }, [
     'Open <code>~/.config/devin/mcp_config.json</code> (create it if it doesn\'t exist)',
     pasteInto('mcpServers'),
-    'Save the file, then check the server in Devin Desktop under <strong>Open customizations</strong>',
+    'Save the file, then check the server in Devin Desktop under <strong>Customize</strong> → <strong>MCPs</strong>',
   ])],
   zed: (p) => [configBlock('settings.json', { context_servers: { [p.serverName]: directServer('zed', p) } }, [
     'In Zed, run <strong>zed: open settings file</strong> from the command palette',
     'Add the JSON above. If the file already has <code>context_servers</code>, add this server inside it instead of replacing the file',
     'Save. The server shows up under <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>',
   ])],
-  opencode: (p) => [configBlock('opencode.json', { $schema: 'https://opencode.ai/config.json', mcp: { [p.serverName]: directServer('opencode', p) } }, [
+  opencode: (p) => [configBlock('opencode.json', { $schema: 'https://opencode.ai/config.json', mcp: { servers: { [p.serverName]: directServer('opencode', p) } } }, [
     'Open <code>opencode.json</code> in your project, or <code>~/.config/opencode/opencode.json</code> for every project',
-    pasteInto('mcp'),
+    pasteInto('mcp.servers'),
     'Save and restart OpenCode',
   ])],
   goose: (p) => [{
@@ -207,13 +203,13 @@ const PASSWORD_SETUPS = {
   antigravity: (p) => [configBlock('mcp_config.json', { mcpServers: { [p.serverName]: directServer('antigravity', p) } }, [
     ...ANTIGRAVITY_CONFIG_STEPS,
     pasteInto('mcpServers'),
-    'Save the file, then click the refresh icon next to <strong>Installed MCP Servers</strong>',
+    'Save the file, then click the refresh icon next to <strong>MCP Servers</strong>',
   ])],
-  pi: (p) => [configBlock('~/.config/mcp/mcp.json', { mcpServers: { [p.serverName]: directServer('pi', p) } }, [
-    'Open <code>~/.config/mcp/mcp.json</code> (create it if it doesn\'t exist)',
+  pi: (p) => [configBlock('~/.pi/agent/mcp.json', { mcpServers: { [p.serverName]: directServer('pi', p) } }, [
+    'Open <code>~/.pi/agent/mcp.json</code> (create it if it doesn\'t exist)',
     pasteInto('mcpServers'),
-    'Save and restart Pi',
-  ], { hint: 'Pi needs the <code>pi-mcp-adapter</code> extension for MCP: run <code>pi install npm:pi-mcp-adapter</code> first.' })],
+    'Save the file. If Pi is already running, run <code>/reload</code> in it',
+  ], { hint: 'Needs Pi 0.99 or later, which has MCP built in.' })],
   other: (p) => {
     const title = 'Your app\'s MCP config file'
     const steps = [
@@ -330,7 +326,7 @@ const authorizeStep = (agent, before = '') => shot(
   'This site\'s Authorize page',
 )
 
-// Instructions as of September 2026. Clients move these menus often; when one
+// Instructions as of December 2026. Clients move these menus often; when one
 // changes, update its entry here (and its screenshots).
 function buildOAuth(serverName, serverUrl) {
   // The step text below is rendered as HTML, so the name goes in escaped.
@@ -364,6 +360,11 @@ function buildOAuth(serverName, serverUrl) {
   const claudeDeeplink = 'https://claude.ai/customize/connectors?modal=add-custom-connector'
     + `&connectorName=${encodeURIComponent(serverName)}&connectorUrl=${encodeURIComponent(serverUrl)}`
 
+  const piHttp = [
+    `pi mcp add ${shellArg(serverName)} --url ${shellArg(serverUrl)}`,
+    `pi mcp login ${shellArg(serverName)}`,
+  ].join('\n')
+
   const geminiDeeplink = `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(serverUrl)}`
 
   const json = (value) => JSON.stringify(value, null, 2)
@@ -389,14 +390,9 @@ function buildOAuth(serverName, serverUrl) {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Grok Build',
       value: cursorDeeplink,
       video: connectVideo('grok-build-instructions.mp4', 'cursor/video-poster.webp', 'How to add your site to Grok Build'),
-      steps: [
-        shot('cursor/install', 'Click <strong>Add to Grok Build</strong> above. When Grok Build asks <strong>Install MCP server?</strong>, click <strong>Install</strong>', 'Install MCP server dialog'),
-        shot('cursor/connect', 'In <strong>Customize</strong> → <strong>MCPs</strong>, click <strong>Authenticate</strong> on the server', 'Customize → MCPs → Authenticate'),
-        authorizeStep('cursor'),
-      ],
     }, {
       kind: 'json', title: 'mcp.json', manual: true,
-      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Grok Build, then click <strong>Authenticate</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
+      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Grok Build, then click <strong>Sign In</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
       value: json({ mcpServers: { [serverName]: { url: serverUrl } } }),
     }],
     'claude-code': [{
@@ -439,7 +435,7 @@ function buildOAuth(serverName, serverUrl) {
       steps: [
         shot('vscode/add-server', 'Open the Command Palette and run <strong>MCP: Add Server</strong>', 'MCP: Add Server'),
         shot('vscode/http', `Choose <strong>HTTP</strong>, paste the MCP Server URL, and name it <code>${serverNameHtml}</code>`, 'Server URL prompt'),
-        'Choose <strong>Global</strong> to use it in every workspace, then allow the sign-in as above',
+        'Choose <strong>Global</strong>, then <strong>Copilot Global</strong>, to use it in every workspace. Then allow the sign-in as above',
       ],
     }],
     'cline': [{
@@ -457,8 +453,8 @@ function buildOAuth(serverName, serverUrl) {
       value: json({ mcpServers: { [serverName]: { url: serverUrl } } }),
       steps: [
         'Copy the JSON above into <code>~/.config/devin/mcp_config.json</code> and save',
-        shot('windsurf/customizations', 'In Devin Desktop, open <strong>Open customizations</strong> from the new-tab menu', 'Customizations → MCP servers'),
-        shot('windsurf/authenticate', 'If the server says <strong>Needs auth</strong>, click <strong>Authenticate</strong>', 'Authenticate button'),
+        shot('windsurf/customizations', 'In Devin Desktop, click <strong>Customize</strong> in the agent sidebar, then <strong>MCPs</strong>', 'Customize → MCPs'),
+        shot('windsurf/authenticate', 'If the server says <strong>Needs authentication</strong>, click <strong>Authenticate</strong>', 'Authenticate button'),
         authorizeStep('windsurf'),
       ],
     }],
@@ -474,7 +470,7 @@ function buildOAuth(serverName, serverUrl) {
     'opencode': [{
       kind: 'json', title: 'opencode.json',
       hint: 'Add this to your project\'s <code>opencode.json</code>, or to <code>~/.config/opencode/opencode.json</code> for every project.',
-      value: json({ $schema: 'https://opencode.ai/config.json', mcp: { [serverName]: { type: 'remote', url: serverUrl, enabled: true } } }),
+      value: json({ $schema: 'https://opencode.ai/config.json', mcp: { servers: { [serverName]: { type: 'remote', url: serverUrl } } } }),
       steps: [
         'Copy the JSON above into <code>opencode.json</code>, merging it with anything already there',
         `Run <code>opencode mcp auth ${serverNameHtml}</code> in your terminal`,
@@ -491,32 +487,26 @@ function buildOAuth(serverName, serverUrl) {
     }],
     'antigravity': [{
       kind: 'json', title: 'mcp_config.json',
-      hint: 'Antigravity needs <code>serverUrl</code> (not <code>url</code>). Merge this with any servers already in the file.',
+      hint: 'Merge this with any servers already in the file.',
       value: json({ mcpServers: { [serverName]: { serverUrl } } }),
       steps: [
         ...ANTIGRAVITY_CONFIG_STEPS,
         'Paste the JSON above into the file and save. If it already lists servers, add this one inside <code>mcpServers</code>',
-        shot('antigravity/authenticate', 'Back in Customizations, click the refresh icon next to <strong>Installed MCP Servers</strong>, then click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
+        shot('antigravity/authenticate', 'Back in <strong>Plugins</strong> → <strong>Installed</strong>, click the refresh icon next to <strong>MCP Servers</strong>, then click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
         authorizeStep('antigravity'),
         shot('antigravity/code', 'A page with a code opens. Click <strong>Copy to Clipboard</strong>', 'Copy to Clipboard'),
         shot('antigravity/submit', 'In Antigravity, paste the code into the field next to the server and click <strong>Submit</strong>', 'Pasting the code and clicking Submit'),
       ],
     }],
+    // MCP is built into Pi since 0.99. `login` runs the OAuth sign-in.
     'pi': [{
-      kind: 'command', title: 'Install MCP support',
-      hint: 'Pi has no built-in MCP support; the community <code>pi-mcp-adapter</code> extension adds it.',
-      value: 'pi install npm:pi-mcp-adapter',
+      kind: 'command', title: 'Terminal commands',
+      hint: 'Needs Pi 0.99 or later, which has MCP built in.',
+      value: piHttp,
       steps: [
-        'Run the command above, then restart Pi',
-      ],
-    }, {
-      kind: 'json', title: 'MCP config',
-      hint: 'Add this to <code>~/.config/mcp/mcp.json</code>, merging it with any servers already there.',
-      value: json({ mcpServers: { [serverName]: { url: serverUrl, auth: 'oauth' } } }),
-      steps: [
-        'Copy the JSON above into <code>~/.config/mcp/mcp.json</code> and save',
-        `In Pi, run <code>/mcp-auth ${serverNameHtml}</code>`,
-        authorizeStep('pi'),
+        'Copy both commands above',
+        'Open your terminal and run them in order',
+        authorizeStep('pi', 'The second command starts the sign-in.'),
       ],
     }],
     // Muse has no form for adding a server: you ask it in chat to build a

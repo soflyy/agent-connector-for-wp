@@ -20,7 +20,7 @@ test('every app connects straight to the site with a Basic auth header', () => {
 })
 
 test('apps with their own field names and types get them', () => {
-  assert.equal(directServer('windsurf', site).serverUrl, site.serverUrl)
+  assert.equal(directServer('windsurf', site).url, site.serverUrl)
   assert.equal(directServer('antigravity', site).serverUrl, site.serverUrl)
   assert.equal(directServer('cline', site).type, 'streamableHttp')
   assert.equal(directServer('vscode-copilot', site).type, 'http')
