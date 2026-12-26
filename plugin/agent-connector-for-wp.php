@@ -239,6 +239,12 @@ add_action(
 			// filter, so it must register before the server is created on
 			// mcp_adapter_init.
 			( new Observability\Observability() )->register();
+
+			// Breakdance before 3.1 and Oxygen before 6.3 only add their tools
+			// to the default server when the adapter loaded before they did,
+			// which a separate adapter plugin never does. Attach their filter
+			// for them. See Support\BuilderCompat.
+			( new Support\BuilderCompat() )->register();
 		}
 
 		// Security backstop: force our auth + domain-lock + audit onto EVERY
