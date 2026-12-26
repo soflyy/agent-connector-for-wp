@@ -84,7 +84,10 @@ final class DatabaseObservabilityHandler implements McpObservabilityHandlerInter
 				'resource_uri'   => self::extract_string_tag( $tags, array( 'uri', 'resource_uri' ) ),
 				'session_id'     => self::extract_string_tag( $tags, array( 'session_id' ) ),
 				'request_id'     => self::extract_string_tag( $tags, array( 'request_id' ) ),
-				'user_id'        => self::extract_int_tag( $tags, 'user_id' ),
+				// MCP Adapter doesn't tag events with the user. The event is
+				// recorded inside the request, so the signed-in user (by OAuth
+				// token or application password) is the one who made it.
+				'user_id'        => self::extract_int_tag( $tags, 'user_id' ) ?? ( get_current_user_id() ?: null ),
 				'error_code'     => self::extract_string_tag( $tags, array( 'error_code' ) ),
 				'error_category' => self::extract_string_tag( $tags, array( 'error_category', 'error_type' ) ),
 				'failure_reason' => self::extract_string_tag( $tags, array( 'failure_reason' ) ),
