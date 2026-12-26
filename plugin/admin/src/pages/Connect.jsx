@@ -4,7 +4,7 @@ import {
   AlertTriangle, CircleAlert, CircleCheck, Terminal, FileCode, Link, MessageSquare, Copy, Check, KeyRound, Lock, Sparkles, Eye, EyeOff, Play, Settings, ShieldCheck,
   Bot, SquareTerminal, Bird, Pi, Search, ChevronDown, ChevronRight, Package, Download, LayoutTemplate, UserRound, LayoutGrid,
 } from 'lucide-react'
-import { SiOpenai, SiGooglegemini, SiWindsurf, SiZedindustries } from 'react-icons/si'
+import { SiOpenai, SiGooglegemini, SiMeta, SiWindsurf, SiZedindustries } from 'react-icons/si'
 import { VscVscode } from 'react-icons/vsc'
 import { CursorIcon, AntigravityIcon, ClaudeIcon } from '../components/BrandIcons'
 import { api, initial, DEMO_URL } from '../api'
@@ -42,6 +42,8 @@ const AGENTS = [
   { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true },
   { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true },
   { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true },
+  // Meta's hosted agent. It runs in Meta's cloud, so it only takes a URL.
+  { id: 'muse',           label: 'Muse',            Icon: SiMeta,      bg: '#e7f0ff', fg: '#0866ff', oauthOnly: true, httpsOnly: true },
   { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true },
   { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true },
   { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true },
@@ -515,6 +517,27 @@ function buildOAuth(serverName, serverUrl) {
         'Copy the JSON above into <code>~/.config/mcp/mcp.json</code> and save',
         `In Pi, run <code>/mcp-auth ${serverNameHtml}</code>`,
         authorizeStep('pi'),
+      ],
+    }],
+    // Muse has no form for adding a server: you ask it in chat to build a
+    // custom connector, and it sends back a link for the sign-in. The prompt
+    // spells out OAuth so Muse doesn't ask for an API key.
+    'muse': [{
+      kind: 'prompt', title: 'Prompt for Muse',
+      value: [
+        'Create a custom connector for my WordPress site and connect to it.',
+        '',
+        `Name: ${serverName}`,
+        `MCP server URL: ${serverUrl}`,
+        'Transport: remote, Streamable HTTP',
+        'Authentication: OAuth. The server supports OAuth discovery and dynamic client registration, so register yourself as a client. Do not ask me for an API key, a client ID or a client secret.',
+        '',
+        'When the connector is ready, give me the sign-in link so I can approve access. After I approve, list the tools the connector offers.',
+      ].join('\n'),
+      steps: [
+        'Copy the prompt above',
+        'In Muse, start a new chat, paste it and send',
+        authorizeStep('muse', 'Open the sign-in link Muse gives you.'),
       ],
     }],
     'other': [{
