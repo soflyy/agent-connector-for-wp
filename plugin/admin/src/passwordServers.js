@@ -35,12 +35,12 @@ const FORMATS = {
   'vscode-copilot': (url, headers) => ({ type: 'http', url, headers }),
   // Without a type, Cline assumes the older SSE transport.
   cline: (url, headers) => ({ type: 'streamableHttp', url, headers }),
-  windsurf: (url, headers) => ({ serverUrl: url, headers }),
+  windsurf: (url, headers) => ({ url, headers }),
   antigravity: (url, headers) => ({ serverUrl: url, headers }),
   zed: (url, headers) => ({ url, headers }),
   pi: (url, headers) => ({ url, headers }),
   // oauth: false, or OpenCode answers a rejected password with an OAuth sign-in.
-  opencode: (url, headers) => ({ type: 'remote', url, headers, oauth: false, enabled: true }),
+  opencode: (url, headers) => ({ type: 'remote', url, headers, oauth: false }),
   other: (url, headers) => ({ type: 'http', url, headers }),
 }
 
