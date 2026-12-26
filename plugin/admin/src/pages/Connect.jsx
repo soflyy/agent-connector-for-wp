@@ -78,12 +78,12 @@ const STEP_SCREENSHOTS = {
   'zed/authorize': 'zed/01-authorize.webp',
   'opencode/authorize': 'opencode/01-authorize.webp',
   'goose/authorize': 'goose/01-authorize.webp',
-  'antigravity/settings': 'antigravity/01-customizations-2x.webp',
-  'antigravity/open-config': 'antigravity/02-open-mcp-config-2x.webp',
-  'antigravity/authenticate': 'antigravity/03-authenticate-2x.webp',
+  'antigravity/settings': 'antigravity/01-plugins-installed-2x.webp',
+  'antigravity/open-config': 'antigravity/02-copy-config-path-2x.webp',
+  'antigravity/authenticate': 'antigravity/03-mcp-authenticate-2x.webp',
   'antigravity/authorize': 'antigravity/04-authorize.webp',
-  'antigravity/code': 'antigravity/05-code-2x.webp',
-  'antigravity/submit': 'antigravity/06-submit-2x.webp',
+  'antigravity/code': 'antigravity/05-code-page-2x.webp',
+  'antigravity/submit': 'antigravity/06-enter-code-2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
   'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins-2x.webp',
@@ -116,7 +116,7 @@ const mcpbBlock = (p, button, hint) => ({
 const GOOSE_EXTENSIONS_STEP = shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension')
 const ANTIGRAVITY_CONFIG_STEPS = [
   shot('antigravity/settings', 'In Antigravity, click <strong>Plugins</strong> in the sidebar, then <strong>Installed</strong>', 'Plugins → Installed'),
-  shot('antigravity/open-config', 'In the <strong>MCP Servers</strong> header, click <strong>Copy Config File Path</strong> and open that file (<code>~/.gemini/config/mcp_config.json</code>)', 'MCP Servers → Copy Config File Path'),
+  shot('antigravity/open-config', 'Expand <strong>MCP Servers</strong> and click the copy icon (<strong>Copy Config File Path</strong>), then open that file: <code>~/.gemini/config/mcp_config.json</code>', 'MCP Servers → Copy Config File Path'),
 ]
 
 // Application-password setup per agent: the blocks to show, given the server's
@@ -203,7 +203,7 @@ const PASSWORD_SETUPS = {
   antigravity: (p) => [configBlock('mcp_config.json', { mcpServers: { [p.serverName]: directServer('antigravity', p) } }, [
     ...ANTIGRAVITY_CONFIG_STEPS,
     pasteInto('mcpServers'),
-    'Save the file, then click the refresh icon next to <strong>MCP Servers</strong>',
+    'Save the file, then restart Antigravity',
   ])],
   pi: (p) => [configBlock('~/.pi/agent/mcp.json', { mcpServers: { [p.serverName]: directServer('pi', p) } }, [
     'Open <code>~/.pi/agent/mcp.json</code> (create it if it doesn\'t exist)',
@@ -492,10 +492,10 @@ function buildOAuth(serverName, serverUrl) {
       steps: [
         ...ANTIGRAVITY_CONFIG_STEPS,
         'Paste the JSON above into the file and save. If it already lists servers, add this one inside <code>mcpServers</code>',
-        shot('antigravity/authenticate', 'Back in <strong>Plugins</strong> → <strong>Installed</strong>, click the refresh icon next to <strong>MCP Servers</strong>, then click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
+        shot('antigravity/authenticate', 'Restart Antigravity. Back in <strong>Plugins</strong> → <strong>Installed</strong>, expand <strong>MCP Servers</strong> and click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
         authorizeStep('antigravity'),
-        shot('antigravity/code', 'A page with a code opens. Click <strong>Copy to Clipboard</strong>', 'Copy to Clipboard'),
-        shot('antigravity/submit', 'In Antigravity, paste the code into the field next to the server and click <strong>Submit</strong>', 'Pasting the code and clicking Submit'),
+        shot('antigravity/code', 'A page with a code opens. Click <strong>Copy to clipboard</strong>', 'Copy to clipboard'),
+        shot('antigravity/submit', 'In Antigravity, paste the code into the field under the server and click <strong>Submit</strong>', 'Pasting the code and clicking Submit'),
       ],
     }],
     // MCP is built into Pi since 0.99. `login` runs the OAuth sign-in.
