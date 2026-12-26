@@ -1,11 +1,12 @@
 // ─── ChatGPT plugin (.zip) builder ───────────────────────────────────────────
 //
-// Uses Codex's native layout (.codex-plugin/plugin.json + .mcp.json) for both
-// sign-in methods, and both connect straight to the site over HTTP. Password
-// ZIPs embed the credential; OAuth ZIPs hold none. Built client-side.
+// Uses Codex's native layout (.codex-plugin/plugin.json + .mcp.json) and
+// connects straight to the site over HTTP, with the application password
+// inside. OAuth needs no plugin: the site's URL is all ChatGPT asks for.
+// Built client-side.
 
 import JSZip from 'jszip'
-import { WEBSITE, buildIcon, saveFile } from './mcpb.js'
+import { WEBSITE, basicAuth, buildIcon, bundleVersion, saveFile } from './mcpb.js'
 
 const ICON = './assets/icon.png'
 
@@ -20,29 +21,17 @@ export function pluginFileName(serverName) {
   return `${pluginName(serverName)}-chatgpt-plugin.zip`
 }
 
-// ChatGPT keeps running the installed copy when an uploaded update has the same
-// version, so each download gets a higher one: the time in seconds.
-export function pluginVersion(now = Date.now()) {
-  return `1.0.${Math.floor(now / 1000)}`
-}
-
-// Basic auth value. Encoded as UTF-8 first: btoa() alone throws on usernames
-// outside Latin-1.
-export function basicAuth(username, password) {
-  return `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${username}:${password}`)))}`
-}
-
 // The plugin's text files by path. Separate from buildChatgptPlugin() so they
 // can be generated outside a browser (the icon needs a canvas).
 export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, password, prompts = [] }) {
   let host = serverUrl
   try { host = new URL(serverUrl).host } catch {}
   const label = siteName || host
-  const description = `Gives the agent access to the WordPress site ${host} through Agent Connector for WP.`
+  const description = `Gives the agent access to the WordPress site ${host} through Agent Connector.`
 
   const identity = {
     name: pluginName(serverName),
-    version: pluginVersion(),
+    version: bundleVersion(),
     description,
     author: { name: 'Soflyy', url: WEBSITE },
     homepage: WEBSITE,
@@ -62,7 +51,7 @@ export function chatgptPluginFiles({ serverName, serverUrl, siteName, username, 
   const server = {
     type: 'http',
     url: serverUrl,
-    ...(password ? { http_headers: { Authorization: basicAuth(username, password) } } : {}),
+    http_headers: { Authorization: basicAuth(username, password) },
   }
 
   // ChatGPT allows 128 characters. Use the first prompt that fits, never a cut one.

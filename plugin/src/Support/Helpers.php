@@ -13,6 +13,9 @@ defined( 'ABSPATH' ) || exit;
 
 final class Helpers {
 
+	// @github-build-start
+	// Path and output helpers for the GitHub-only shell, PHP-eval and file
+	// abilities.
 	/**
 	 * Resolve a caller-supplied path. Relative paths are resolved against
 	 * ABSPATH; absolute paths are taken as-is. No sandboxing is applied
@@ -72,18 +75,30 @@ final class Helpers {
 		}
 		return array( substr( $bytes, 0, $max ), true );
 	}
+	// @github-build-end
 
 	/**
-	 * Best-effort current client IP for the audit trail.
+	 * Current client IP for the audit trail and the Connections screen.
+	 *
+	 * Only REMOTE_ADDR, the address the connection came from. Forwarding
+	 * headers (X-Forwarded-For and the like) are set by whoever sends the
+	 * request, so trusting them would let the holder of a stolen token write
+	 * any address into the one field that could give them away. A site behind
+	 * a reverse proxy or CDN, where REMOTE_ADDR is the proxy, can supply the
+	 * real address with the `agent_connector_for_wp_client_ip` filter.
 	 */
 	public static function client_ip(): string {
-		foreach ( array( 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR' ) as $key ) {
-			if ( ! empty( $_SERVER[ $key ] ) ) {
-				$value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
-				// X-Forwarded-For may be a list; take the first entry.
-				return trim( explode( ',', $value )[0] );
-			}
-		}
-		return '';
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+
+		/**
+		 * Filters the client IP recorded for MCP requests.
+		 *
+		 * Use this behind a trusted reverse proxy to read the header that
+		 * proxy sets. Never return a client-supplied header on a site that is
+		 * reachable directly.
+		 *
+		 * @param string $ip REMOTE_ADDR, or '' when unknown.
+		 */
+		return (string) apply_filters( 'agent_connector_for_wp_client_ip', $ip );
 	}
 }

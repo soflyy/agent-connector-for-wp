@@ -15,10 +15,13 @@ defined( 'ABSPATH' ) || exit;
  * Owns the three OAuth tables and all CRUD against them.
  *
  * Tables (all `{$wpdb->prefix}` + base):
- *   - acfw_oauth_clients : dynamically registered OAuth clients (RFC 7591).
- *                          A confidential client's secret is stored as a
- *                          SHA-256 hash; the raw value is returned once at
- *                          registration.
+ *   - acfw_oauth_clients : known OAuth clients: those identified by a Client
+ *                          ID Metadata Document, stored once an administrator
+ *                          approves them (the client_id is the document's
+ *                          URL), and those registered dynamically (RFC 7591).
+ *                          A confidential registered client's secret is
+ *                          stored as a SHA-256 hash; the raw value is
+ *                          returned once at registration.
  *   - acfw_oauth_codes   : single-use, 60-second authorization codes.
  *   - acfw_oauth_tokens  : access/refresh token pairs, stored ONLY as
  *                          SHA-256 hashes — the raw values are returned to the
@@ -33,7 +36,7 @@ final class Db {
 	 * Schema version stored in wp_options. Bump when the columns change so
 	 * existing installs run dbDelta again on next load.
 	 */
-	private const SCHEMA_VERSION = 2;
+	private const SCHEMA_VERSION = 4;
 
 	private const SCHEMA_VERSION_OPTION = 'agent_connector_for_wp_oauth_schema_version';
 
@@ -51,6 +54,12 @@ final class Db {
 	 * Authorization code lifetime in seconds.
 	 */
 	public const CODE_TTL = 60;
+
+	/**
+	 * How long a dynamically registered client may go without receiving a
+	 * token before it is pruned, in seconds (see prune_pending_clients()).
+	 */
+	public const PENDING_CLIENT_TTL = DAY_IN_SECONDS;
 
 	/**
 	 * Fully-prefixed clients table name.
@@ -108,7 +117,7 @@ final class Db {
 
 		$sql_clients = "CREATE TABLE {$t_clients} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-			client_id varchar(64) NOT NULL,
+			client_id varchar(191) NOT NULL,
 			client_secret varchar(255) DEFAULT NULL,
 			client_name varchar(255) NOT NULL,
 			redirect_uris text NOT NULL,
@@ -122,7 +131,7 @@ final class Db {
 		$sql_codes = "CREATE TABLE {$t_codes} (
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			code varchar(128) NOT NULL,
-			client_id varchar(64) NOT NULL,
+			client_id varchar(191) NOT NULL,
 			user_id bigint(20) unsigned NOT NULL,
 			redirect_uri text NOT NULL,
 			scope varchar(255) NOT NULL DEFAULT 'mcp:tools',
@@ -139,7 +148,7 @@ final class Db {
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 			access_token_hash varchar(64) NOT NULL,
 			refresh_token_hash varchar(64) NOT NULL,
-			client_id varchar(64) NOT NULL,
+			client_id varchar(191) NOT NULL,
 			user_id bigint(20) unsigned NOT NULL,
 			scope varchar(255) NOT NULL DEFAULT 'mcp:tools',
 			access_expires_at datetime NOT NULL,
@@ -149,11 +158,14 @@ final class Db {
 			granted_at datetime DEFAULT NULL,
 			last_used_at datetime DEFAULT NULL,
 			last_ip varchar(100) DEFAULT NULL,
+			family_id varchar(32) DEFAULT NULL,
+			revoked_at datetime DEFAULT NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY access_token_hash (access_token_hash),
 			UNIQUE KEY refresh_token_hash (refresh_token_hash),
 			KEY client_id (client_id),
-			KEY user_id (user_id)
+			KEY user_id (user_id),
+			KEY family_id (family_id)
 		) {$charset_collate};";
 
 		dbDelta( $sql_clients );
@@ -161,27 +173,13 @@ final class Db {
 		dbDelta( $sql_tokens );
 	}
 
-	/**
-	 * Drop all OAuth tables (uninstall path).
-	 */
-	public static function drop_tables(): void {
-		global $wpdb;
-
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Intentional DDL for uninstall.
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_tokens" );
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_codes" );
-		$wpdb->query( "DROP TABLE IF EXISTS {$wpdb->prefix}acfw_oauth_clients" );
-		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange
-
-		delete_option( self::SCHEMA_VERSION_OPTION );
-	}
-
 	// -------------------------------------------------------------------
 	// Clients.
 	// -------------------------------------------------------------------
 
 	/**
-	 * Insert a new OAuth client (Dynamic Client Registration).
+	 * Insert a new OAuth client (Dynamic Client Registration, the fallback for
+	 * clients without a Client ID Metadata Document).
 	 *
 	 * @param array<string,mixed> $data Client registration data.
 	 * @return array<string,mixed>|false Client data on success, false on failure.
@@ -226,6 +224,49 @@ final class Db {
 			'grant_types'                => $data['grant_types'] ?? array( 'authorization_code', 'refresh_token' ),
 			'token_endpoint_auth_method' => $auth_method,
 		);
+	}
+
+	/**
+	 * Insert or refresh a client identified by a Client ID Metadata Document,
+	 * once an administrator has approved it. Its client_id is the document
+	 * URL; the name and redirect URIs are copied from the document so the
+	 * Connections screen can show them.
+	 *
+	 * @param array<string,mixed> $client The client, as resolved by {@see Clients::get()}.
+	 * @return bool False on a database error.
+	 */
+	public static function save_metadata_client( array $client ): bool {
+		global $wpdb;
+
+		$fields = array(
+			'client_secret'              => null,
+			'client_name'                => sanitize_text_field( (string) $client['client_name'] ),
+			'redirect_uris'              => wp_json_encode( array_values( (array) $client['redirect_uris'] ) ),
+			'grant_types'                => wp_json_encode( array_values( (array) $client['grant_types'] ) ),
+			'token_endpoint_auth_method' => 'none',
+		);
+
+		if ( null !== self::get_client_by_id( (string) $client['client_id'] ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+			$updated = $wpdb->update(
+				self::table_clients(),
+				$fields,
+				array( 'client_id' => (string) $client['client_id'] ),
+				array( '%s', '%s', '%s', '%s', '%s' ),
+				array( '%s' )
+			);
+
+			return false !== $updated;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$inserted = $wpdb->insert(
+			self::table_clients(),
+			array( 'client_id' => (string) $client['client_id'] ) + $fields,
+			array( '%s', '%s', '%s', '%s', '%s', '%s' )
+		);
+
+		return (bool) $inserted;
 	}
 
 	/**
@@ -381,7 +422,7 @@ final class Db {
 	 * Insert a new access + refresh token pair.
 	 *
 	 * @param array<string,mixed> $data Token data: client_id, user_id, scope, and
-	 *                                  optionally granted_at (see below).
+	 *                                  optionally granted_at and family_id (see below).
 	 * @return array<string,mixed>|false Raw tokens + expires_in on success, false on failure.
 	 */
 	public static function insert_token( array $data ): array|false {
@@ -401,6 +442,17 @@ final class Db {
 			$granted_at = gmdate( 'Y-m-d H:i:s' );
 		}
 
+		// Every pair descended from one authorization shares a family: the
+		// caller passes it on when rotating, and a fresh authorization starts
+		// a new one. It is what lets a replayed refresh token take down the
+		// whole line it belongs to (see revoke_family()) without touching the
+		// client's other authorizations: a client identified by a metadata
+		// document has one client_id for every installation.
+		$family_id = (string) ( $data['family_id'] ?? '' );
+		if ( '' === $family_id ) {
+			$family_id = bin2hex( random_bytes( 16 ) );
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$inserted = $wpdb->insert(
 			self::table_tokens(),
@@ -413,8 +465,9 @@ final class Db {
 				'access_expires_at'  => gmdate( 'Y-m-d H:i:s', time() + self::ACCESS_TOKEN_TTL ),
 				'refresh_expires_at' => gmdate( 'Y-m-d H:i:s', time() + self::REFRESH_TOKEN_TTL ),
 				'granted_at'         => $granted_at,
+				'family_id'          => $family_id,
 			),
-			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' )
+			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s' )
 		);
 
 		if ( ! $inserted ) {
@@ -453,21 +506,22 @@ final class Db {
 	}
 
 	/**
-	 * Get a live (non-revoked, non-expired) token row by refresh token hash.
+	 * Get a token row by refresh token hash whatever its state: live, revoked
+	 * or expired. The token endpoint needs the revoked ones too, to tell a
+	 * replayed refresh token from an unknown one.
 	 *
 	 * @param string $refresh_hash The hashed refresh token.
 	 * @return array<string,mixed>|null
 	 */
-	public static function get_token_by_refresh_hash( string $refresh_hash ): array|null {
+	public static function get_token_by_refresh_hash_any_state( string $refresh_hash ): array|null {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE refresh_token_hash = %s AND revoked = 0 AND refresh_expires_at > %s',
+				'SELECT * FROM %i WHERE refresh_token_hash = %s',
 				self::table_tokens(),
-				$refresh_hash,
-				gmdate( 'Y-m-d H:i:s' )
+				$refresh_hash
 			),
 			ARRAY_A
 		);
@@ -479,7 +533,8 @@ final class Db {
 	 * Revoke a token pair by access token hash.
 	 *
 	 * @param string $access_hash The hashed access token.
-	 * @return bool True if a token was revoked.
+	 * @return bool True if this call revoked it; false if there was nothing
+	 *              live to revoke.
 	 */
 	public static function revoke_token_by_access_hash( string $access_hash ): bool {
 		global $wpdb;
@@ -487,10 +542,16 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->update(
 			self::table_tokens(),
-			array( 'revoked' => 1 ),
-			array( 'access_token_hash' => $access_hash ),
-			array( '%d' ),
-			array( '%s' )
+			array(
+				'revoked'    => 1,
+				'revoked_at' => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array(
+				'access_token_hash' => $access_hash,
+				'revoked'           => 0,
+			),
+			array( '%d', '%s' ),
+			array( '%s', '%d' )
 		);
 
 		return $updated > 0;
@@ -499,8 +560,14 @@ final class Db {
 	/**
 	 * Revoke a token pair by refresh token hash.
 	 *
+	 * The UPDATE is conditional on `revoked = 0` and the return value reports
+	 * rows-affected, so this doubles as the atomic claim for refresh rotation:
+	 * of N concurrent requests presenting one refresh token, exactly one gets
+	 * true (the same pattern as mark_code_used()).
+	 *
 	 * @param string $refresh_hash The hashed refresh token.
-	 * @return bool True if a token was revoked.
+	 * @return bool True if this call revoked it; false if it was already
+	 *              revoked (or unknown).
 	 */
 	public static function revoke_token_by_refresh_hash( string $refresh_hash ): bool {
 		global $wpdb;
@@ -508,10 +575,16 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->update(
 			self::table_tokens(),
-			array( 'revoked' => 1 ),
-			array( 'refresh_token_hash' => $refresh_hash ),
-			array( '%d' ),
-			array( '%s' )
+			array(
+				'revoked'    => 1,
+				'revoked_at' => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array(
+				'refresh_token_hash' => $refresh_hash,
+				'revoked'            => 0,
+			),
+			array( '%d', '%s' ),
+			array( '%s', '%d' )
 		);
 
 		return $updated > 0;
@@ -530,9 +603,63 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$updated = $wpdb->query(
 			$wpdb->prepare(
-				'UPDATE %i SET revoked = 1 WHERE client_id = %s AND revoked = 0',
+				'UPDATE %i SET revoked = 1, revoked_at = %s WHERE client_id = %s AND revoked = 0',
 				self::table_tokens(),
+				gmdate( 'Y-m-d H:i:s' ),
 				$client_id
+			)
+		);
+
+		return (int) $updated;
+	}
+
+	/**
+	 * Put a token pair that has no family into one (see insert_token()).
+	 *
+	 * Only for pairs issued before the family_id column existed.
+	 *
+	 * @param int    $id        Token row ID.
+	 * @param string $family_id The family to assign.
+	 */
+	public static function set_token_family( int $id, string $family_id ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET family_id = %s WHERE id = %d AND family_id IS NULL',
+				self::table_tokens(),
+				$family_id,
+				$id
+			)
+		);
+	}
+
+	/**
+	 * Revoke every live token pair descended from one authorization.
+	 *
+	 * Invoked when a refresh token that was already rotated away is presented
+	 * again: either the client or a thief is holding a stale copy, and the
+	 * server cannot tell which, so the whole line is ended and the client has
+	 * to be authorized again (OAuth 2.1 §4.3.1, RFC 9700 §4.14.2).
+	 *
+	 * @param string $family_id The family (see insert_token()).
+	 * @return int Number of tokens revoked.
+	 */
+	public static function revoke_family( string $family_id ): int {
+		global $wpdb;
+
+		if ( '' === $family_id ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET revoked = 1, revoked_at = %s WHERE family_id = %s AND revoked = 0',
+				self::table_tokens(),
+				gmdate( 'Y-m-d H:i:s' ),
+				$family_id
 			)
 		);
 
@@ -654,6 +781,7 @@ final class Db {
 				'client_name'   => (string) $client['client_name'],
 				'redirect_uris' => is_array( $uris ) ? $uris : array(),
 				'confidential'  => 'none' !== (string) $client['token_endpoint_auth_method'],
+				'metadata_url'  => Clients::is_metadata_url( $cid ),
 				'registered_at' => (string) $client['created_at'],
 				'connection'    => $connections[ $cid ] ?? null,
 			);
@@ -680,10 +808,13 @@ final class Db {
 	/**
 	 * Count client registrations that never received a token.
 	 *
-	 * Registration is unauthenticated by design (RFC 7591), so anyone can put a
-	 * row in the clients table; only an administrator approving the consent
-	 * screen turns one into access. These rows are inert, but showing the count
-	 * gives an operator a way to notice — and clear — registration spam.
+	 * Dynamic registration is unauthenticated by design (RFC 7591), so anyone
+	 * can put a row in the clients table; only an administrator approving the
+	 * consent screen turns one into access. (Metadata-document clients are only
+	 * stored on approval, so these are registered clients.) These rows are
+	 * inert, but showing the count gives an operator a way to notice — and
+	 * clear — registration spam. Registration also prunes them on its own
+	 * ({@see self::prune_pending_clients()}), so the count stays bounded.
 	 */
 	public static function count_clients_without_tokens(): int {
 		global $wpdb;
@@ -721,12 +852,87 @@ final class Db {
 	}
 
 	/**
+	 * Keep the dynamically registered clients that hold no token bounded.
+	 *
+	 * Registration is public (RFC 7591), so without this anyone can grow the
+	 * clients table without limit. Runs before every registration, which is
+	 * the only way these rows are created, so no scheduled job is needed:
+	 *
+	 *   1. registrations older than PENDING_CLIENT_TTL that hold no token are
+	 *      deleted. An administrator approves a real client within minutes;
+	 *      the long grace keeps a consent screen left open from failing;
+	 *   2. if more than $max - 1 remain, the oldest are deleted, leaving room
+	 *      for the registration about to be inserted.
+	 *
+	 * Evicting the oldest rather than refusing new registrations keeps a burst
+	 * of spam from locking legitimate clients out of DCR until the TTL passes.
+	 *
+	 * Only registered (DCR) clients are touched: a metadata-document client is
+	 * stored only when an administrator approves it. A DCR client whose tokens
+	 * have all expired or been revoked is cleared too; its access already
+	 * lapsed, and MCP clients answer `invalid_client` by registering again.
+	 *
+	 * Ages are compared on the database clock because created_at is filled by
+	 * its CURRENT_TIMESTAMP default, which follows the database time zone.
+	 *
+	 * @param int $max Most token-less registrations to keep, including the next one.
+	 * @return int Number of registrations removed.
+	 */
+	public static function prune_pending_clients( int $max ): int {
+		global $wpdb;
+
+		$max = max( 1, $max );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$deleted = (int) $wpdb->query(
+			$wpdb->prepare(
+				'DELETE c FROM %i c LEFT JOIN %i t ON t.client_id = c.client_id WHERE t.id IS NULL AND c.client_id NOT LIKE %s AND c.created_at < DATE_SUB( NOW(), INTERVAL %d SECOND )',
+				self::table_clients(),
+				self::table_tokens(),
+				'https://%',
+				self::PENDING_CLIENT_TTL
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$pending = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT c.id FROM %i c LEFT JOIN %i t ON t.client_id = c.client_id WHERE t.id IS NULL AND c.client_id NOT LIKE %s ORDER BY c.id ASC',
+				self::table_clients(),
+				self::table_tokens(),
+				'https://%'
+			)
+		);
+
+		$excess = count( $pending ) - ( $max - 1 );
+		if ( $excess <= 0 ) {
+			return $deleted;
+		}
+
+		$ids = array_map( 'intval', array_slice( $pending, 0, $excess ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
+		$evicted = $wpdb->query(
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d per id.
+				self::table_clients(),
+				...$ids
+			)
+		);
+
+		return $deleted + (int) $evicted;
+	}
+
+	/**
 	 * Delete token rows that can no longer authenticate anything.
 	 *
 	 * Refresh rotation revokes a row and writes a replacement on every refresh,
 	 * so without this the table grows by a row per hour per connected client,
-	 * forever. Revoked rows are kept for a day so a compromise is still
-	 * visible in the table shortly after it happens.
+	 * forever. Revoked rows are kept for a day after they were revoked, so a
+	 * compromise is still visible in the table shortly after it happens and
+	 * a rotated refresh token that is presented again is still recognized
+	 * (see Token::handle_refresh_token()). Rows revoked before revoked_at
+	 * existed fall back to created_at.
 	 *
 	 * @return int Number of rows deleted.
 	 */
@@ -736,7 +942,7 @@ final class Db {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom OAuth tables, no WP cache API applicable.
 		$deleted = $wpdb->query(
 			$wpdb->prepare(
-				'DELETE FROM %i WHERE refresh_expires_at < %s OR ( revoked = 1 AND created_at < %s )',
+				'DELETE FROM %i WHERE refresh_expires_at < %s OR ( revoked = 1 AND COALESCE( revoked_at, created_at ) < %s )',
 				self::table_tokens(),
 				gmdate( 'Y-m-d H:i:s' ),
 				gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS )

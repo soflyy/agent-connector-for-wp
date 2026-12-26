@@ -124,7 +124,8 @@ body {
 	gap: 12px;
 }
 
-.acfw-oauth-actions button {
+.acfw-oauth-actions button,
+.acfw-oauth-actions a {
 	flex: 1;
 	border: 0;
 	border-radius: 6px;
@@ -133,6 +134,12 @@ body {
 	font-weight: 600;
 	padding: 12px 0;
 	transition: background .15s ease;
+}
+
+/* The error page's way back to the application: a link, styled as a button. */
+.acfw-oauth-actions a {
+	text-align: center;
+	text-decoration: none;
 }
 
 .acfw-oauth-btn-deny {

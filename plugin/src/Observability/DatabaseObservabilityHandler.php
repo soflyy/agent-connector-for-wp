@@ -84,7 +84,10 @@ final class DatabaseObservabilityHandler implements McpObservabilityHandlerInter
 				'resource_uri'   => self::extract_string_tag( $tags, array( 'uri', 'resource_uri' ) ),
 				'session_id'     => self::extract_string_tag( $tags, array( 'session_id' ) ),
 				'request_id'     => self::extract_string_tag( $tags, array( 'request_id' ) ),
-				'user_id'        => self::extract_int_tag( $tags, 'user_id' ),
+				// MCP Adapter doesn't tag events with the user. The event is
+				// recorded inside the request, so the signed-in user (by OAuth
+				// token or application password) is the one who made it.
+				'user_id'        => self::extract_int_tag( $tags, 'user_id' ) ?? ( get_current_user_id() ?: null ),
 				'error_code'     => self::extract_string_tag( $tags, array( 'error_code' ) ),
 				'error_category' => self::extract_string_tag( $tags, array( 'error_category', 'error_type' ) ),
 				'failure_reason' => self::extract_string_tag( $tags, array( 'failure_reason' ) ),
@@ -162,13 +165,18 @@ final class DatabaseObservabilityHandler implements McpObservabilityHandlerInter
 
 		// Subquery alias `t` is required so MySQL doesn't refuse the
 		// self-referencing DELETE … (SELECT … FROM same_table).
-		$sql = "DELETE FROM `{$table}` WHERE `id` NOT IN (
-				SELECT id FROM (
-					SELECT `id` FROM `{$table}` ORDER BY `id` DESC LIMIT %d
-				) AS t
-			)";
-
-		$wpdb->query( $wpdb->prepare( $sql, self::MAX_ROWS ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$wpdb->prepare(
+				'DELETE FROM %i WHERE `id` NOT IN (
+					SELECT id FROM (
+						SELECT `id` FROM %i ORDER BY `id` DESC LIMIT %d
+					) AS t
+				)',
+				$table,
+				$table,
+				self::MAX_ROWS
+			)
+		);
 	}
 
 	/**

@@ -1,411 +1,245 @@
 import React, { useState, useRef, useEffect } from 'react'
 import {
   Plug, ArrowLeft, ArrowRight, ExternalLink, RefreshCw,
-  AlertTriangle, Terminal, FileCode, Link, MessageSquare, Copy, Check, KeyRound, Lock, Sparkles, Eye, EyeOff, Play, Settings, ShieldCheck,
+  AlertTriangle, CircleAlert, CircleCheck, Terminal, FileCode, Link, MessageSquare, Copy, Check, KeyRound, Lock, Sparkles, Eye, EyeOff, Play, Settings, ShieldCheck,
   Bot, SquareTerminal, Bird, Pi, Search, ChevronDown, ChevronRight, Package, Download, LayoutTemplate, UserRound, LayoutGrid,
 } from 'lucide-react'
-import { SiOpenai, SiGooglegemini, SiWindsurf, SiZedindustries } from 'react-icons/si'
+import { SiOpenai, SiGooglegemini, SiMeta, SiWindsurf, SiZedindustries } from 'react-icons/si'
 import { VscVscode } from 'react-icons/vsc'
 import { CursorIcon, AntigravityIcon, ClaudeIcon } from '../components/BrandIcons'
 import { api, initial, DEMO_URL } from '../api'
-import { downloadMcpb } from '../mcpb'
-import { basicAuth, downloadChatgptPlugin } from '../chatgptPlugin'
+import { basicAuth, downloadMcpb } from '../mcpb'
+import mcpbBridge from '../mcpbBridge.js?raw'
+import { downloadChatgptPlugin } from '../chatgptPlugin'
+import { prerequisites, siteReach } from '../prerequisites'
+import { claudeCodeAdd, claudeCodeCommand, codexToml, directServer, proxyServer, shellArg } from '../passwordServers'
 import { EMBED, notifyParent } from '../embed'
-
-// On local environments the site isn't reachable over the internet, so OAuth
-// only works for agents running on the same machine (CLI tools); hosted
-// agents can't complete the flow. The Connect page defaults to the
-// application password there and flags OAuth as possibly not working, but
-// still allows it. Everywhere else OAuth is the default.
-//
-// CLI agents are exempt from all of that: they run on the same machine as the
-// site, so localhost resolves for them and the sign-in completes normally.
-// Showing them a "may not work locally" caveat would just be wrong (see the
-// `cli` flag on AGENTS below).
-function isLocalHostname(rawHost) {
-  const host = String(rawHost).toLowerCase().replace(/^\[|\]$/g, '')
-  if (!host) return false
-  // localhost itself and any *.localhost / *.local / *.test domain.
-  if (host === 'localhost') return true
-  if (/\.(localhost|local|test)$/.test(host)) return true
-  // Loopback addresses.
-  if (host === '::1' || host === '0.0.0.0' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true
-  // Private LAN ranges, not reachable from the internet either.
-  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d/.test(host)
-}
-
-function isLocalEnvironment() {
-  if (initial.envType === 'local') return true
-  const hosts = []
-  try { hosts.push(new URL(initial.serverUrl).hostname) } catch {}
-  if (window.location?.hostname) hosts.push(window.location.hostname)
-  return hosts.some(isLocalHostname)
-}
 
 // `cli: true` marks an agent that runs on the operator's own machine, so it
 // can reach a local site and needs none of the local-environment caveats.
 // `httpsOnly: true` marks an agent whose OAuth connector refuses http:// URLs.
-//
-// The two video fields are per auth method and are not interchangeable:
-// `videoUrl` walks through the application-password + proxy setup, which looks
-// nothing like the OAuth flow. `oauthVideoUrl` is the OAuth walkthrough; while
-// it's empty the OAuth instructions simply show no video link (see Block).
 // Ordered by expected popularity — the first POPULAR_COUNT entries are the
 // picker's collapsed set, so this order is UI, not just cosmetics.
 //
 // Agents without dedicated instructions fall back to the generic "Other"
-// blocks (see the `|| perAgent.other` / find('other') lookups).
+// ones (see the `|| perAgent.other` / `|| PASSWORD_SETUPS.other` lookups).
 //
 // ChatGPT covers the ChatGPT desktop app, which now includes Codex: its OAuth
 // video adds a custom MCP server (connected from OpenAI's cloud, hence no `cli`),
 // its application-password steps configure Codex's local MCP servers.
 //
-// `mcpb: true` offers a one-click MCP Bundle download (see ../mcpb.js) ahead
-// of the manual application-password instructions. `passwordOnly: true` marks
+// `mcpb: true` makes the application-password setup a one-click MCP Bundle
+// download (see ../mcpb.js). `passwordOnly: true` marks
 // an entry the OAuth flow can't serve, so the method picker is skipped;
 // `oauthOnly: true` is the reverse, for hosted apps that only take a URL.
+//
+// `fg` is the brand's own color (black for many), `bg` a light tint behind it.
 const AGENTS = [
-  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', mcpb: true, httpsOnly: true, videoUrl: 'https://www.loom.com/share/b4d96754bae04d2e9ab6288ad3bb970b', oauthVideoUrl: '' },
-  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', httpsOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'cursor',         label: 'Cursor',          Icon: CursorIcon,      bg: '#f4f4f5', fg: '#18181b', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fef3e8', fg: '#c2410c', cli: true, videoUrl: 'https://www.loom.com/share/75a123e662f84118bfea5b5c4e2593eb', oauthVideoUrl: '' },
-  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#e8f5f0', fg: '#0d8c6b', cli: true, videoUrl: 'https://www.loom.com/share/cbea0194fcdd44d08f3a2f6c1c655bcc', oauthVideoUrl: '' },
-  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eef2ff', fg: '#4285f4', oauthOnly: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f3e8ff', fg: '#7c3aed', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#e6fbf4', fg: '#0d9488', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#1d4ed8', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f1f5f9', fg: '#334155', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#fef3c7', fg: '#b45309', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#e0f2fe', fg: '#0369a1', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#fdf2f8', fg: '#db2777', cli: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true, mcpb: true, videoUrl: '', oauthVideoUrl: '' },
-  { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b', videoUrl: '', oauthVideoUrl: '' },
+  { id: 'claude-desktop', label: 'Claude Desktop',  Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', httpsOnly: true },
+  { id: 'chatgpt',        label: 'ChatGPT',         Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', httpsOnly: true },
+  { id: 'gemini',         label: 'Gemini',          Icon: SiGooglegemini,  bg: '#eaf3ff', fg: '#3186ff', oauthOnly: true, httpsOnly: true },
+  // Formerly Cursor. It still reads the .cursor folder.
+  { id: 'cursor',         label: 'Grok Build',      Icon: CursorIcon,      bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'claude-code',    label: 'Claude Code CLI', Icon: ClaudeIcon,  bg: '#fbf1ed', fg: '#d97757', cli: true },
+  { id: 'codex-cli',      label: 'Codex CLI',       Icon: SiOpenai,    bg: '#f4f4f5', fg: '#000000', cli: true },
+  // Meta's hosted agent. It runs in Meta's cloud, so it only takes a URL.
+  { id: 'muse',           label: 'Muse',            Icon: SiMeta,      bg: '#e7f0ff', fg: '#0866ff', oauthOnly: true, httpsOnly: true },
+  { id: 'vscode-copilot', label: 'VS Code Copilot', Icon: VscVscode,       bg: '#e7f0fb', fg: '#0078d4', cli: true },
+  { id: 'cline',          label: 'Cline',           Icon: Bot,             bg: '#f4f4f5', fg: '#18181b', cli: true },
+  { id: 'windsurf',       label: 'Windsurf / Devin', Icon: SiWindsurf,      bg: '#f4f4f5', fg: '#0b100f', cli: true },
+  { id: 'zed',            label: 'Zed',             Icon: SiZedindustries, bg: '#e8eefe', fg: '#084ccf', cli: true },
+  { id: 'opencode',       label: 'OpenCode',        Icon: SquareTerminal,  bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'goose',          label: 'Goose',           Icon: Bird,            bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'antigravity',    label: 'Antigravity',     Icon: AntigravityIcon, bg: '#eaf3ff', fg: '#3186ff', cli: true },
+  { id: 'pi',             label: 'Pi',              Icon: Pi,              bg: '#f4f4f5', fg: '#000000', cli: true },
+  { id: 'mcpb',           label: 'One-click install (.mcpb)', Icon: Package, bg: '#fff7ed', fg: '#ea580c', cli: true, passwordOnly: true },
+  { id: 'other',          label: 'Other',            Icon: Sparkles,    bg: '#f1f5f9', fg: '#64748b' },
 ]
-
-// ─── Client-side artifact builder ────────────────────────────────────────────
-
-const PROXY_PACKAGE = '@automattic/mcp-wordpress-remote'
-
-// Double-quoted rather than single-quoted: these commands are copy-pasted
-// into whatever terminal the operator has (bash/zsh, PowerShell, or Windows
-// cmd.exe). cmd.exe doesn't treat single quotes as quote characters at all —
-// they pass through literally into the argument — so a single-quoted
-// argument containing a space or special character breaks `codex`/`claude`
-// CLI's own parsing on Windows. Double quotes are understood by all three.
-function shellArg(s) {
-  return '"' + s.replace(/[\\"]/g, '\\$&') + '"'
-}
-
-function buildArtifacts(serverName, serverUrl, username, password, siteName) {
-  const env = {
-    WP_API_URL: serverUrl,
-    WP_API_USERNAME: username,
-    WP_API_PASSWORD: password,
-    OAUTH_ENABLED: 'false',
-  }
-  const serverEntry = { command: 'npx', args: ['-y', PROXY_PACKAGE], env }
-
-  const codexCliCmd = [
-    'codex', 'mcp', 'add', shellArg(serverName),
-    ...Object.entries(env).flatMap(([k, v]) => ['--env', shellArg(`${k}=${v}`)]),
-    '--', 'npx', '-y', shellArg(PROXY_PACKAGE),
-  ].join(' ')
-
-  const claudeCodeCmd = [
-    'claude', 'mcp', 'add', shellArg(serverName),
-    ...Object.entries(env).flatMap(([k, v]) => ['--env', shellArg(`${k}=${v}`)]),
-    '--', 'npx', '-y', shellArg(PROXY_PACKAGE),
-  ].join(' ')
-
-  const vscodeConfig = JSON.stringify({ name: serverName, ...serverEntry })
-  const vscodeDeeplink = 'vscode:mcp/install?' + encodeURIComponent(vscodeConfig)
-  const vscodeCLI = 'code --add-mcp ' + shellArg(vscodeConfig)
-
-  const cursorConfig = btoa(JSON.stringify(serverEntry))
-  const cursorDeeplink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(serverName)}&config=${encodeURIComponent(cursorConfig)}`
-
-  const agentPrompt = [
-    'Configure an MCP server for me.',
-    '',
-    `Server name: ${serverName}`,
-    '',
-    'Command:',
-    'npx',
-    '',
-    'Arguments:',
-    '-y',
-    PROXY_PACKAGE,
-    '',
-    'Environment variables:',
-    '',
-    `WP_API_URL=${env.WP_API_URL}`,
-    '',
-    `WP_API_USERNAME=${env.WP_API_USERNAME}`,
-    '',
-    `WP_API_PASSWORD=${env.WP_API_PASSWORD}`,
-    '',
-    'OAUTH_ENABLED=false',
-    '',
-    'Requirements:',
-    '',
-    'Perform the installation and configuration yourself whenever possible.',
-    'Detect the operating system and MCP client automatically.',
-    'Verify that node, npm, and npx are available.',
-    "If Node.js is missing, attempt to install the latest LTS version automatically using the platform's standard installation method. Only ask the user for help if elevated permissions, security restrictions, interactive approval, or platform limitations prevent automatic installation.",
-    'If automatic Node.js installation is not possible, explain exactly why and provide the official Node.js download location.',
-    'Locate the MCP configuration file automatically.',
-    'Create a backup before making any changes.',
-    'Add this MCP server without removing, replacing, or modifying any existing MCP servers.',
-    'Validate the configuration before saving.',
-    `Verify that the package ${PROXY_PACKAGE} is available.`,
-    'If possible, perform a basic startup test to confirm the MCP server can launch.',
-    'Show exact errors if any step fails.',
-    'Do not make assumptions about configuration file locations when they can be discovered automatically.',
-    'If the MCP client must be identified by the user, ask only for that information and continue.',
-    'After configuration changes are made, instruct the user to completely restart the MCP client because many MCP clients do not reliably hot-reload server configurations.',
-    'If automatic configuration is not possible, provide the exact file path that must be edited and the exact configuration that must be added.',
-    'Never overwrite unrelated configuration.',
-    'Never claim success unless the configuration was actually written or the server was verified to already exist.',
-    'If any part of the process cannot be verified, explicitly state what remains unverified.',
-    'Prefer taking action over providing instructions.',
-    'Optimize for completing the task correctly on the first attempt with minimal user involvement.',
-    '',
-    'At the end, report only:',
-    '',
-    'What was changed.',
-    'Any errors encountered.',
-    'Whether a restart is required.',
-    'Any remaining manual steps.',
-  ].join('\n')
-
-  const codexToml = [
-    '[[mcp_servers]]',
-    `name = ${JSON.stringify(serverName)}`,
-    `command = "npx"`,
-    `args = ["-y", ${JSON.stringify(PROXY_PACKAGE)}]`,
-    `env = { ${Object.entries(env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')} }`,
-  ].join('\n')
-
-  return {
-    url: serverUrl,
-    username,
-    agents: [
-      {
-        id: 'codex-cli',
-        label: 'Codex CLI',
-        blocks: [{
-          kind: 'command', title: 'Terminal command',
-          hint: 'Run this in your terminal to add the server to Codex CLI. It writes to ~/.codex/config.toml automatically (Node.js required).',
-          value: codexCliCmd,
-          steps: [
-            'Copy the command above',
-            'Open your terminal and paste it',
-            'Codex CLI will confirm the server was added',
-          ],
-        }],
-      },
-      {
-        id: 'claude-code',
-        label: 'Claude Code CLI',
-        blocks: [{
-          kind: 'command', title: 'Terminal command',
-          hint: 'Run this in your terminal to add the server to Claude Code (Node.js required).',
-          value: claudeCodeCmd,
-          steps: [
-            'Copy the command above',
-            'Open your terminal and paste it',
-            'Claude Code will confirm the server was added',
-          ],
-        }],
-      },
-      {
-        id: 'claude-desktop',
-        label: 'Claude Desktop',
-        blocks: [{
-          kind: 'json', title: 'mcpServers config',
-          hint: 'Add this to your <code>claude_desktop_config.json</code>. Find it at:<br>· <strong>macOS:</strong> <code>~/Library/Application Support/Claude/claude_desktop_config.json</code><br>· <strong>Windows:</strong> <code>%APPDATA%\\Claude\\claude_desktop_config.json</code>',
-          value: JSON.stringify({ mcpServers: { [serverName]: { command: 'npx', args: ['-y', PROXY_PACKAGE + '@latest'], env: { WP_API_URL: env.WP_API_URL, WP_API_USERNAME: env.WP_API_USERNAME, WP_API_PASSWORD: env.WP_API_PASSWORD } } } }, null, 2),
-          steps: [
-            'Copy the JSON above',
-            'Open <code>claude_desktop_config.json</code>',
-            'Merge the <code>mcpServers</code> entry into the file. Don\'t replace the whole file',
-            'Save and restart Claude Desktop',
-          ],
-        }],
-      },
-      {
-        id: 'other',
-        label: 'Other',
-        blocks: [{
-          kind: 'fields', title: 'MCP server settings',
-          hint: null,
-          value: [
-            { label: 'Name',            value: serverName },
-            { label: 'Command',         value: 'npx' },
-            { label: 'Arguments',       value: `-y ${PROXY_PACKAGE}@latest` },
-            { label: 'WP_API_URL',      value: env.WP_API_URL },
-            { label: 'WP_API_USERNAME', value: env.WP_API_USERNAME },
-            { label: 'WP_API_PASSWORD', value: env.WP_API_PASSWORD, secret: true },
-          ],
-          steps: [
-            'Add an MCP server with the settings above',
-          ],
-        }],
-      },
-    ],
-  }
-}
 
 // ─── OAuth (remote URL) artifact builder ─────────────────────────────────────
 //
 // The recommended path: OAuth-capable clients only need the MCP endpoint URL.
 // They fetch it, receive a 401 pointing at this site's .well-known discovery
-// document, self-register (Dynamic Client Registration), and open the consent
-// page for the admin to approve — no application password, no local proxy, no
-// Node.js. See src/OAuth/Server.php.
+// document, identify themselves with a Client ID Metadata Document (or, for
+// clients that don't support one, Dynamic Client Registration), and open the
+// consent page for the admin to approve — no application password, no local
+// proxy, no Node.js. See src/OAuth/Server.php.
 
 // Screenshots for the setup steps, keyed by `<agent>/<step>`, as paths under
 // assets/images/connect/. A step whose key has no entry is shown as text
-// only. A file named `…@2x.webp` is a retina capture of a small
+// only. A file named `…-2x.webp` is a retina capture of a small
 // area and is shown at half its pixel size so it stays sharp.
 const STEP_SCREENSHOTS = {
   'claude-code/authorize': 'claude-code/01-authorize.webp',
   'codex-cli/authorize': 'codex-cli/01-authorize.webp',
-  'cursor/password-customize': 'cursor/password-01-customize.webp',
-  'cursor/password-new': 'cursor/password-02-new-mcp-server.webp',
-  'cursor/password-file': 'cursor/password-03-mcp-json.webp',
-  'cursor/install': 'cursor/01-install.webp',
-  'cursor/connect': 'cursor/02-authenticate.webp',
-  'cursor/authorize': 'cursor/03-authorize.webp',
   'vscode-copilot/authorize': 'vscode-copilot/01-authorize.webp',
   'cline/authorize': 'cline/01-authorize.webp',
   'windsurf/authorize': 'windsurf/01-authorize.webp',
   'zed/authorize': 'zed/01-authorize.webp',
   'opencode/authorize': 'opencode/01-authorize.webp',
   'goose/authorize': 'goose/01-authorize.webp',
-  'antigravity/settings': 'antigravity/01-customizations@2x.webp',
-  'antigravity/open-config': 'antigravity/02-open-mcp-config@2x.webp',
-  'antigravity/authenticate': 'antigravity/03-authenticate@2x.webp',
+  'antigravity/settings': 'antigravity/01-plugins-installed-2x.webp',
+  'antigravity/open-config': 'antigravity/02-copy-config-path-2x.webp',
+  'antigravity/authenticate': 'antigravity/03-mcp-authenticate-2x.webp',
   'antigravity/authorize': 'antigravity/04-authorize.webp',
-  'antigravity/code': 'antigravity/05-code@2x.webp',
-  'antigravity/submit': 'antigravity/06-submit@2x.webp',
+  'antigravity/code': 'antigravity/05-code-page-2x.webp',
+  'antigravity/submit': 'antigravity/06-enter-code-2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins@2x.webp',
-  'chatgpt/plugin-upload': 'chatgpt/plugin-02-upload-archive@2x.webp',
-  'chatgpt/plugin-add': 'chatgpt/plugin-03-add-plugin@2x.webp',
-  'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect@2x.webp',
-  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps@2x.webp',
-  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server@2x.webp',
-  'chatgpt/password-url': 'chatgpt/password-03-url@2x.webp',
-  'chatgpt/password-header': 'chatgpt/password-04-header-save@2x.webp',
+  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins-2x.webp',
+  'chatgpt/plugin-upload': 'chatgpt/plugin-02-upload-archive-2x.webp',
+  'chatgpt/plugin-add': 'chatgpt/plugin-03-add-plugin-2x.webp',
+  'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect-2x.webp',
+  'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps-2x.webp',
+  'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server-2x.webp',
+  'chatgpt/password-url': 'chatgpt/password-03-url-2x.webp',
+  'chatgpt/password-header': 'chatgpt/password-04-header-save-2x.webp',
 }
 
-// Application-password setup as a config file: for each agent, the file it
-// reads, the JSON to merge into it, and how to get there. The server entry is
-// the same stdio proxy everywhere; only the wrapping differs per app.
-const PASSWORD_CONFIGS = {
-  cursor: {
-    file: '~/.cursor/mcp.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    // A function: shot() is defined further down.
-    steps: () => [
-      shot('cursor/password-customize', 'In Cursor, click <strong>Customize</strong> in the sidebar', 'Customize in the Cursor sidebar'),
-      shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
-      shot('cursor/password-file', 'Cursor opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
-    ],
-  },
-  'vscode-copilot': {
-    file: 'mcp.json',
-    wrap: (name, entry) => ({ servers: { [name]: { type: 'stdio', ...entry } } }),
+// Where an app keeps its config, with the server entry (see ../passwordServers.js)
+// wrapped the way that app expects it.
+const pasteInto = (key) => `Paste the JSON above. If the file already has <code>${key}</code>, add this server inside it instead of replacing the file`
+const configBlock = (title, config, steps, extra = {}) => ({
+  kind: 'json', title, value: JSON.stringify(config, null, 2), steps, ...extra,
+})
+
+// A file built in the browser and downloaded. It holds the application password.
+const KEEP_PRIVATE = 'This file includes your app password, so keep it private.'
+const sitePlugin = (p) => ({ ...p, siteName: initial.siteName, siteIcon: initial.siteIcon, prompts: PLUGIN_PROMPTS })
+const mcpbBlock = (p, button, hint) => ({
+  kind: 'download', title: 'One-click install', hint, button,
+  download: downloadMcpb,
+  value: { ...p, siteName: initial.siteName, siteIcon: initial.siteIcon, bridgeSource: mcpbBridge },
+})
+
+// Steps that the OAuth and the application-password setups share.
+const GOOSE_EXTENSIONS_STEP = shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension')
+const ANTIGRAVITY_CONFIG_STEPS = [
+  shot('antigravity/settings', 'In Antigravity, click <strong>Plugins</strong> in the sidebar, then <strong>Installed</strong>', 'Plugins → Installed'),
+  shot('antigravity/open-config', 'Expand <strong>MCP Servers</strong> and click the copy icon (<strong>Copy Config File Path</strong>), then open that file: <code>~/.gemini/config/mcp_config.json</code>', 'MCP Servers → Copy Config File Path'),
+]
+
+// Application-password setup per agent: the blocks to show, given the server's
+// name and URL and the credentials.
+const PASSWORD_SETUPS = {
+  'claude-desktop': (p) => [mcpbBlock(p, 'Download for Claude', `Download the file below and double click it. ${KEEP_PRIVATE}`)],
+  mcpb: (p) => [mcpbBlock(p, 'Download .mcpb file', `Download the file below and double click it. Some apps need Node.js installed to run it. ${KEEP_PRIVATE}`)],
+  // A ChatGPT plugin to download and upload, with ChatGPT's own Add MCP
+  // server form as the manual fallback.
+  chatgpt: (p) => [{
+    kind: 'download', title: 'One-click install',
+    hint: KEEP_PRIVATE,
+    button: 'Download ChatGPT plugin',
+    download: downloadChatgptPlugin,
+    steps: chatgptPluginSteps(),
+    video: connectVideo('chatgpt-plugin-instructions.mp4', 'chatgpt/plugin-video-poster.webp', 'How to add your site to ChatGPT with the plugin file'),
+    value: sitePlugin(p),
+  }, { ...chatgptPasswordBlock(p), manual: true }],
+  cursor: (p) => [configBlock('~/.cursor/mcp.json', { mcpServers: { [p.serverName]: proxyServer(p) } }, [
+    shot('cursor/password-customize', 'In Grok Build, click <strong>Customize</strong> in the sidebar', 'Customize in the Grok Build sidebar'),
+    shot('cursor/password-new', 'Open <strong>MCPs</strong> and click <strong>New MCP Server</strong>', 'MCPs → New MCP Server'),
+    shot('cursor/password-file', 'Grok Build opens <code>~/.cursor/mcp.json</code>. Replace its contents with the JSON above and save. If it already lists other servers, add just this one inside <code>mcpServers</code>', 'The mcp.json file in the editor'),
+  ], { hint: 'Requires Node.js.' })],
+  'claude-code': (p) => [{
+    kind: 'command', title: 'Terminal command',
+    value: claudeCodeCommand(p),
     steps: [
-      'Open the Command Palette and run <strong>MCP: Open User Configuration</strong>',
-      'Paste the JSON above. If the file already has <code>servers</code>, add this server inside it instead of replacing the file',
-      'Save the file. VS Code starts the server, and Copilot can use it in agent mode',
+      'Copy the command above',
+      'Open your terminal and paste it',
+      'Claude Code will confirm the server was added',
     ],
-  },
-  cline: {
-    file: 'cline_mcp_settings.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
+  }],
+  'codex-cli': (p) => [{
+    kind: 'toml', title: '~/.codex/config.toml',
+    value: codexToml(p),
     steps: [
-      'In the Cline panel, open the MCP servers settings and choose to edit <code>cline_mcp_settings.json</code>',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file. Cline reloads its servers automatically',
+      'Open <code>~/.codex/config.toml</code> (create it if it doesn\'t exist)',
+      'Paste the lines above at the end of the file and save',
+      'Restart Codex CLI',
     ],
-  },
-  windsurf: {
-    file: '~/.config/devin/mcp_config.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
+  }],
+  // VS Code's own profile mcp.json (`servers`) goes away with the Local
+  // harness in February 2027; Copilot's file is the one to write to.
+  'vscode-copilot': (p) => [configBlock('~/.copilot/mcp-config.json', { mcpServers: { [p.serverName]: directServer('vscode-copilot', p) } }, [
+    'Open <code>~/.copilot/mcp-config.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save the file. In VS Code, run <strong>Chat: Open Customizations</strong> from the Command Palette and check the server under <strong>MCP Servers</strong>',
+  ])],
+  cline: (p) => [configBlock('cline_mcp_settings.json', { mcpServers: { [p.serverName]: directServer('cline', p) } }, [
+    'In the Cline panel, open the MCP servers settings and choose to edit <code>cline_mcp_settings.json</code>',
+    pasteInto('mcpServers'),
+    'Save the file. Cline reloads its servers automatically',
+  ])],
+  windsurf: (p) => [configBlock('~/.config/devin/mcp_config.json', { mcpServers: { [p.serverName]: directServer('windsurf', p) } }, [
+    'Open <code>~/.config/devin/mcp_config.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save the file, then check the server in Devin Desktop under <strong>Customize</strong> → <strong>MCPs</strong>',
+  ])],
+  zed: (p) => [configBlock('settings.json', { context_servers: { [p.serverName]: directServer('zed', p) } }, [
+    'In Zed, run <strong>zed: open settings file</strong> from the command palette',
+    'Add the JSON above. If the file already has <code>context_servers</code>, add this server inside it instead of replacing the file',
+    'Save. The server shows up under <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>',
+  ])],
+  opencode: (p) => [configBlock('opencode.json', { $schema: 'https://opencode.ai/config.json', mcp: { servers: { [p.serverName]: directServer('opencode', p) } } }, [
+    'Open <code>opencode.json</code> in your project, or <code>~/.config/opencode/opencode.json</code> for every project',
+    pasteInto('mcp.servers'),
+    'Save and restart OpenCode',
+  ])],
+  goose: (p) => [{
+    kind: 'fields', title: 'Extension settings',
+    value: [
+      { label: 'Extension Name', value: p.serverName },
+      { label: 'Type',           value: 'Streamable HTTP' },
+      { label: 'Endpoint',       value: p.serverUrl },
+      ...authHeaderFields('Request Headers', 'Header name', p),
+    ],
     steps: [
-      'Open <code>~/.config/devin/mcp_config.json</code> (create it if it doesn\'t exist)',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file, then check the server in Devin Desktop under <strong>Open customizations</strong>',
+      GOOSE_EXTENSIONS_STEP,
+      'Enter the name, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and enter the endpoint',
+      'Under <strong>Request Headers</strong>, enter the header name and value, then click <strong>Add</strong>',
+      'Click <strong>Add Extension</strong>',
     ],
-  },
-  zed: {
-    file: 'settings.json',
-    wrap: (name, entry) => ({ context_servers: { [name]: entry } }),
-    steps: [
-      'In Zed, run <strong>zed: open settings file</strong> from the command palette',
-      'Add the JSON above. If the file already has <code>context_servers</code>, add this server inside it instead of replacing the file',
-      'Save. The server shows up under <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>',
-    ],
-  },
-  opencode: {
-    file: 'opencode.json',
-    wrap: (name, entry) => ({ $schema: 'https://opencode.ai/config.json', mcp: { [name]: { type: 'local', command: [entry.command, ...entry.args], environment: entry.env, enabled: true } } }),
-    steps: [
-      'Open <code>opencode.json</code> in your project, or <code>~/.config/opencode/opencode.json</code> for every project',
-      'Paste the JSON above. If the file already has <code>mcp</code>, add this server inside it instead of replacing the file',
-      'Save and restart OpenCode',
-    ],
-  },
-  antigravity: {
-    file: 'mcp_config.json',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: () => [
-      shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-      shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save the file, then click the refresh icon next to <strong>Installed MCP Servers</strong>',
-    ],
-  },
-  pi: {
-    file: '~/.config/mcp/mcp.json',
-    hint: 'Pi needs the <code>pi-mcp-adapter</code> extension for MCP: run <code>pi install npm:pi-mcp-adapter</code> first.',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: [
-      'Open <code>~/.config/mcp/mcp.json</code> (create it if it doesn\'t exist)',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
-      'Save and restart Pi',
-    ],
-  },
-  other: {
-    file: 'your app\'s MCP config file',
-    hint: 'Most apps read this <code>mcpServers</code> format. Check your app\'s docs for where its MCP config file lives.',
-    wrap: (name, entry) => ({ mcpServers: { [name]: entry } }),
-    steps: [
+  }],
+  antigravity: (p) => [configBlock('mcp_config.json', { mcpServers: { [p.serverName]: directServer('antigravity', p) } }, [
+    ...ANTIGRAVITY_CONFIG_STEPS,
+    pasteInto('mcpServers'),
+    'Save the file, then restart Antigravity',
+  ])],
+  pi: (p) => [configBlock('~/.pi/agent/mcp.json', { mcpServers: { [p.serverName]: directServer('pi', p) } }, [
+    'Open <code>~/.pi/agent/mcp.json</code> (create it if it doesn\'t exist)',
+    pasteInto('mcpServers'),
+    'Save the file. If Pi is already running, run <code>/reload</code> in it',
+  ], { hint: 'Needs Pi 0.99 or later, which has MCP built in.' })],
+  other: (p) => {
+    const title = 'Your app\'s MCP config file'
+    const steps = [
       'Open your app\'s MCP configuration file',
-      'Paste the JSON above. If the file already has <code>mcpServers</code>, add this server inside it instead of replacing the file',
+      pasteInto('mcpServers'),
       'Save and restart the app',
-    ],
+    ]
+    return [
+      configBlock(title, { mcpServers: { [p.serverName]: directServer('other', p) } }, steps, {
+        hint: 'Most apps read this <code>mcpServers</code> format. Check your app\'s docs for where its MCP config file lives.',
+      }),
+      configBlock(title, { mcpServers: { [p.serverName]: proxyServer(p) } }, steps, {
+        hint: 'For apps that only run local MCP servers. Requires Node.js.',
+        manual: 'My app can\'t connect to a URL',
+      }),
+    ]
   },
 }
 
-function passwordConfigBlock(agentId, { name, serverUrl, username, password }) {
-  const config = PASSWORD_CONFIGS[agentId]
-  const entry = {
-    command: 'npx',
-    args: ['-y', `${PROXY_PACKAGE}@latest`],
-    env: { WP_API_URL: serverUrl, WP_API_USERNAME: username, WP_API_PASSWORD: password },
-  }
-  return {
-    kind: 'json', title: config.file,
-    hint: config.hint || null,
-    value: JSON.stringify(config.wrap(name, entry), null, 2),
-    steps: typeof config.steps === 'function' ? config.steps() : config.steps,
-  }
+// The rows for an app's own custom-header fields.
+function authHeaderFields(heading, keyLabel, { username, password }) {
+  return [
+    { heading },
+    { label: keyLabel, value: 'Authorization' },
+    { label: 'Value',  value: basicAuth(username, password), secret: true },
+  ]
+}
+
+function passwordBlocks(agent, params) {
+  return (PASSWORD_SETUPS[agent.id] || PASSWORD_SETUPS.other)(params)
 }
 
 // Installing the downloaded ChatGPT plugin with an application password.
@@ -420,19 +254,15 @@ function chatgptPluginSteps() {
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
 // form, connecting straight to the site with a Basic auth header, like the
-// downloaded plugin. Built here rather than server-side so it can carry
-// screenshots.
-function chatgptPasswordBlock({ name, serverUrl, username, password }) {
+// downloaded plugin.
+function chatgptPasswordBlock(params) {
   return {
     kind: 'fields', title: 'MCP server settings',
-    needsNode: false,
     value: [
-      { label: 'Name',  value: name },
+      { label: 'Name',  value: params.serverName },
       { label: 'Type',  value: 'Streamable HTTP' },
-      { label: 'URL',   value: serverUrl },
-      { heading: 'Headers' },
-      { label: 'Key',   value: 'Authorization' },
-      { label: 'Value', value: basicAuth(username, password), secret: true },
+      { label: 'URL',   value: params.serverUrl },
+      ...authHeaderFields('Headers', 'Key', params),
     ],
     steps: [
       shot('chatgpt/password-settings', 'In the ChatGPT desktop app, open <strong>Settings</strong> → <strong>Plugins</strong> → <strong>MCPs</strong>', 'Settings → Plugins → MCPs'),
@@ -467,12 +297,15 @@ const PLUGIN_PROMPTS = FIRST_PROMPT_STEP.prompts.map((p) => p.task)
 // Screenshots of this plugin's own consent page are drawn inside a browser
 // window, so they read as "what your browser will show" rather than as part
 // of this dashboard.
-function shot(key, html, alt, extra = {}) {
+function shot(key, html, alt) {
   const path = STEP_SCREENSHOTS[key]
-  if (!path) return { html, ...extra }
+  if (!path) return { html }
   const browserUrl = key.endsWith('/authorize') ? 'mysite.com/wp-json/acfw-auth/v1/authorize' : null
-  return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl }, ...extra }
+  return { html, screenshot: { src: `${initial.assetsUrl}images/connect/${path}`, alt, browserUrl } }
 }
+
+// Escape text for the step strings, which are rendered as HTML.
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
 // A video walkthrough shown in place of written steps. The videos live on our
 // own site to keep the plugin small; the posters ship with it, so nothing is
@@ -493,19 +326,23 @@ const authorizeStep = (agent, before = '') => shot(
   'This site\'s Authorize page',
 )
 
-// Instructions as of September 2026. Clients move these menus often; when one
+// Instructions as of December 2026. Clients move these menus often; when one
 // changes, update its entry here (and its screenshots).
 function buildOAuth(serverName, serverUrl) {
-  // Blocks for clients configured by pasting the URL: it's shown at the top
-  // and again inside the step that says to paste it (`copy`).
+  // The step text below is rendered as HTML, so the name goes in escaped.
+  const serverNameHtml = escapeHtml(serverName)
+
+  // Blocks for clients configured by pasting the URL: it's shown once, at
+  // the top, and the steps refer to it. Clients with a one-click install only
+  // need it for the manual route, so there it goes with the video
+  // (`videoCopy`).
   const guide = { kind: 'url', title: 'MCP Server URL', value: serverUrl }
-  const withUrl = { copy: serverUrl }
 
   // `--transport http` is Streamable HTTP. `login` runs the OAuth sign-in up
   // front, so the first tool call just works instead of stopping to
   // authenticate.
   const claudeCodeHttp = [
-    `claude mcp add --transport http --scope user ${shellArg(serverName)} ${shellArg(serverUrl)}`,
+    claudeCodeAdd({ serverName, serverUrl }),
     `claude mcp login ${shellArg(serverName)}`,
   ].join('\n')
 
@@ -513,7 +350,7 @@ function buildOAuth(serverName, serverUrl) {
   // and starts the sign-in itself.
   const codexCliHttp = `codex mcp add ${shellArg(serverName)} --url ${shellArg(serverUrl)}`
 
-  // VS Code takes { name, type: 'http', url }; Cursor's install link carries
+  // VS Code takes { name, type: 'http', url }; Grok Build's install link carries
   // only the inner server entry, base64-encoded.
   const vscodeDeeplink = 'vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: serverName, type: 'http', url: serverUrl }))
   const cursorDeeplink = `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent(serverName)}&config=${encodeURIComponent(btoa(JSON.stringify({ url: serverUrl })))}`
@@ -523,6 +360,11 @@ function buildOAuth(serverName, serverUrl) {
   const claudeDeeplink = 'https://claude.ai/customize/connectors?modal=add-custom-connector'
     + `&connectorName=${encodeURIComponent(serverName)}&connectorUrl=${encodeURIComponent(serverUrl)}`
 
+  const piHttp = [
+    `pi mcp add ${shellArg(serverName)} --url ${shellArg(serverUrl)}`,
+    `pi mcp login ${shellArg(serverName)}`,
+  ].join('\n')
+
   const geminiDeeplink = `https://gemini.google.com/customize/connectors?mcp_url=${encodeURIComponent(serverUrl)}`
 
   const json = (value) => JSON.stringify(value, null, 2)
@@ -530,42 +372,27 @@ function buildOAuth(serverName, serverUrl) {
   const perAgent = {
     // The video adds the connector by hand; the button opens the same dialog
     // with the name and URL already filled in.
-    'claude-desktop': [guide, {
+    'claude-desktop': [{
       kind: 'deeplink', title: 'One-click install', button: 'Add to Claude',
-      hint: 'Opens Claude with the name and URL already filled in. To add them yourself, follow the video.',
       value: claudeDeeplink,
       videoIsAlternative: true,
+      videoCopy: serverUrl,
       video: connectVideo('claude-instructions.mp4', 'claude-desktop/video-poster.webp', 'How to add your site to Claude as a custom connector'),
     }],
-    // The same plugin as the application-password path, but pointing at the
-    // site's endpoint: ChatGPT signs in over OAuth when it's installed. The
-    // video adds the server by hand instead.
-    'chatgpt': [guide, {
-      kind: 'download', title: 'One-click install',
-      hint: 'Download the plugin, then add it in ChatGPT under <strong>Plugins</strong> → <strong>Add</strong> → <strong>Upload plugin archive</strong>.',
-      button: 'Download ChatGPT plugin',
-      download: downloadChatgptPlugin,
-      value: {
-        serverName,
-        serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        prompts: PLUGIN_PROMPTS,
-      },
-      videoIsAlternative: true,
+    // The video adds the server by hand, with the URL from here. The plugin
+    // is for the application password, which would otherwise be typed in.
+    'chatgpt': [{
+      kind: 'video',
+      videoCopy: serverUrl,
       video: connectVideo('chatgpt-instructions.mp4', 'chatgpt/video-poster.webp', 'How to add your site to ChatGPT as a custom MCP server'),
     }],
     'cursor': [{
-      kind: 'deeplink', title: 'One-click install', button: 'Add to Cursor',
+      kind: 'deeplink', title: 'One-click install', button: 'Add to Grok Build',
       value: cursorDeeplink,
-      steps: [
-        shot('cursor/install', 'Click <strong>Add to Cursor</strong> above. When Cursor asks <strong>Install MCP server?</strong>, click <strong>Install</strong>', 'Install MCP server dialog'),
-        shot('cursor/connect', 'In <strong>Customize</strong> → <strong>MCPs</strong>, click <strong>Authenticate</strong> on the server', 'Customize → MCPs → Authenticate'),
-        authorizeStep('cursor'),
-      ],
+      video: connectVideo('grok-build-instructions.mp4', 'cursor/video-poster.webp', 'How to add your site to Grok Build'),
     }, {
       kind: 'json', title: 'mcp.json', manual: true,
-      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Cursor, then click <strong>Authenticate</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
+      hint: 'Add this to <code>~/.cursor/mcp.json</code>, restart Grok Build, then click <strong>Sign In</strong> in <strong>Customize</strong> → <strong>MCPs</strong>.',
       value: json({ mcpServers: { [serverName]: { url: serverUrl } } }),
     }],
     'claude-code': [{
@@ -583,19 +410,16 @@ function buildOAuth(serverName, serverUrl) {
       steps: [
         'Copy the command above',
         'Open your terminal and paste it',
-        shot('codex-cli/authorize', `Codex opens your WordPress site in your browser. Log in if needed and click <strong>Authorize</strong>. If nothing opens, run <code>codex mcp login ${serverName}</code>`, 'This site\'s Authorize page'),
+        shot('codex-cli/authorize', `Codex opens your WordPress site in your browser. Log in if needed and click <strong>Authorize</strong>. If nothing opens, run <code>codex mcp login ${serverNameHtml}</code>`, 'This site\'s Authorize page'),
       ],
     }],
     // The button opens Gemini's Connect to an MCP server dialog with the URL
     // already filled in; the video gets there by hand.
     'gemini': [{
-      ...guide,
-      hint: 'Gemini connects from Google\'s servers, so this site must be on public HTTPS with a trusted certificate.',
-    }, {
       kind: 'deeplink', title: 'One-click install', button: 'Add to Gemini',
-      hint: 'Opens Gemini with the URL already filled in. To add it yourself, follow the video.',
       value: geminiDeeplink,
       videoIsAlternative: true,
+      videoCopy: serverUrl,
       video: connectVideo('gemini-instructions.mp4', 'gemini/video-poster.webp', 'How to add your site to Gemini as a custom app'),
     }],
     'vscode-copilot': [{
@@ -610,15 +434,15 @@ function buildOAuth(serverName, serverUrl) {
       ...guide, manual: true,
       steps: [
         shot('vscode/add-server', 'Open the Command Palette and run <strong>MCP: Add Server</strong>', 'MCP: Add Server'),
-        shot('vscode/http', `Choose <strong>HTTP</strong>, paste the MCP Server URL, and name it <code>${serverName}</code>`, 'Server URL prompt', withUrl),
-        'Choose <strong>Global</strong> to use it in every workspace, then allow the sign-in as above',
+        shot('vscode/http', `Choose <strong>HTTP</strong>, paste the MCP Server URL, and name it <code>${serverNameHtml}</code>`, 'Server URL prompt'),
+        'Choose <strong>Global</strong>, then <strong>Copilot Global</strong>, to use it in every workspace. Then allow the sign-in as above',
       ],
     }],
     'cline': [{
       ...guide,
       steps: [
         shot('cline/customize', 'In the Cline panel, click <strong>Customize</strong> (the wrench), then the <strong>MCP</strong> tab', 'Customize → MCP'),
-        shot('cline/add', `Click <strong>Add Remote Server</strong>, name it <code>${serverName}</code>, paste the MCP Server URL, and choose <strong>Streamable HTTP</strong>`, 'Add Remote Server form', withUrl),
+        shot('cline/add', `Click <strong>Add Remote Server</strong>, name it <code>${serverNameHtml}</code>, paste the MCP Server URL, and choose <strong>Streamable HTTP</strong>`, 'Add Remote Server form'),
         shot('cline/authenticate', 'Click <strong>Add Server</strong>, then <strong>Authenticate</strong> on the server', 'Authenticate button'),
         authorizeStep('cline'),
       ],
@@ -629,8 +453,8 @@ function buildOAuth(serverName, serverUrl) {
       value: json({ mcpServers: { [serverName]: { url: serverUrl } } }),
       steps: [
         'Copy the JSON above into <code>~/.config/devin/mcp_config.json</code> and save',
-        shot('windsurf/customizations', 'In Devin Desktop, open <strong>Open customizations</strong> from the new-tab menu', 'Customizations → MCP servers'),
-        shot('windsurf/authenticate', 'If the server says <strong>Needs auth</strong>, click <strong>Authenticate</strong>', 'Authenticate button'),
+        shot('windsurf/customizations', 'In Devin Desktop, click <strong>Customize</strong> in the agent sidebar, then <strong>MCPs</strong>', 'Customize → MCPs'),
+        shot('windsurf/authenticate', 'If the server says <strong>Needs authentication</strong>, click <strong>Authenticate</strong>', 'Authenticate button'),
         authorizeStep('windsurf'),
       ],
     }],
@@ -638,7 +462,7 @@ function buildOAuth(serverName, serverUrl) {
       ...guide,
       steps: [
         shot('zed/settings', 'Open <strong>Settings</strong> → <strong>AI</strong> → <strong>MCP Servers</strong>', 'Settings → AI → MCP Servers'),
-        shot('zed/add', 'Click <strong>Add Server</strong> → <strong>Add Remote Server</strong> and paste the MCP Server URL', 'Add Remote Server', withUrl),
+        shot('zed/add', 'Click <strong>Add Server</strong> → <strong>Add Remote Server</strong> and paste the MCP Server URL', 'Add Remote Server'),
         shot('zed/authenticate', 'Click <strong>Authenticate</strong> on the server', 'Authenticate button'),
         authorizeStep('zed'),
       ],
@@ -646,56 +470,70 @@ function buildOAuth(serverName, serverUrl) {
     'opencode': [{
       kind: 'json', title: 'opencode.json',
       hint: 'Add this to your project\'s <code>opencode.json</code>, or to <code>~/.config/opencode/opencode.json</code> for every project.',
-      value: json({ $schema: 'https://opencode.ai/config.json', mcp: { [serverName]: { type: 'remote', url: serverUrl, enabled: true } } }),
+      value: json({ $schema: 'https://opencode.ai/config.json', mcp: { servers: { [serverName]: { type: 'remote', url: serverUrl } } } }),
       steps: [
         'Copy the JSON above into <code>opencode.json</code>, merging it with anything already there',
-        `Run <code>opencode mcp auth ${serverName}</code> in your terminal`,
+        `Run <code>opencode mcp auth ${serverNameHtml}</code> in your terminal`,
         authorizeStep('opencode'),
       ],
     }],
     'goose': [{
       ...guide,
       steps: [
-        shot('goose/extensions', 'In Goose, open the sidebar and click <strong>Extensions</strong> → <strong>Add custom extension</strong>', 'Extensions → Add custom extension'),
-        shot('goose/form', `Name it <code>${serverName}</code>, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and paste the MCP Server URL as the <strong>Endpoint</strong>`, 'Custom extension form', withUrl),
+        GOOSE_EXTENSIONS_STEP,
+        shot('goose/form', `Name it <code>${serverNameHtml}</code>, set <strong>Type</strong> to <strong>Streamable HTTP</strong>, and paste the MCP Server URL as the <strong>Endpoint</strong>`, 'Custom extension form'),
         authorizeStep('goose', 'Click <strong>Add Extension</strong>.'),
       ],
     }],
     'antigravity': [{
       kind: 'json', title: 'mcp_config.json',
-      hint: 'Antigravity needs <code>serverUrl</code> (not <code>url</code>). Merge this with any servers already in the file.',
+      hint: 'Merge this with any servers already in the file.',
       value: json({ mcpServers: { [serverName]: { serverUrl } } }),
       steps: [
-        shot('antigravity/settings', 'In Antigravity, open <strong>Settings</strong> → <strong>Customizations</strong>', 'Settings → Customizations'),
-        shot('antigravity/open-config', 'Under <strong>Installed MCP Servers</strong>, click <strong>Open MCP Config</strong>', 'Installed MCP Servers → Open MCP Config'),
+        ...ANTIGRAVITY_CONFIG_STEPS,
         'Paste the JSON above into the file and save. If it already lists servers, add this one inside <code>mcpServers</code>',
-        shot('antigravity/authenticate', 'Back in Customizations, click the refresh icon next to <strong>Installed MCP Servers</strong>, then click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
+        shot('antigravity/authenticate', 'Restart Antigravity. Back in <strong>Plugins</strong> → <strong>Installed</strong>, expand <strong>MCP Servers</strong> and click <strong>Authenticate</strong> next to the server', 'Authenticate next to the server'),
         authorizeStep('antigravity'),
-        shot('antigravity/code', 'A page with a code opens. Click <strong>Copy to Clipboard</strong>', 'Copy to Clipboard'),
-        shot('antigravity/submit', 'In Antigravity, paste the code into the field next to the server and click <strong>Submit</strong>', 'Pasting the code and clicking Submit'),
+        shot('antigravity/code', 'A page with a code opens. Click <strong>Copy to clipboard</strong>', 'Copy to clipboard'),
+        shot('antigravity/submit', 'In Antigravity, paste the code into the field under the server and click <strong>Submit</strong>', 'Pasting the code and clicking Submit'),
       ],
     }],
+    // MCP is built into Pi since 0.99. `login` runs the OAuth sign-in.
     'pi': [{
-      kind: 'command', title: 'Install MCP support',
-      hint: 'Pi has no built-in MCP support; the community <code>pi-mcp-adapter</code> extension adds it.',
-      value: 'pi install npm:pi-mcp-adapter',
+      kind: 'command', title: 'Terminal commands',
+      hint: 'Needs Pi 0.99 or later, which has MCP built in.',
+      value: piHttp,
       steps: [
-        'Run the command above, then restart Pi',
+        'Copy both commands above',
+        'Open your terminal and run them in order',
+        authorizeStep('pi', 'The second command starts the sign-in.'),
       ],
-    }, {
-      kind: 'json', title: 'MCP config',
-      hint: 'Add this to <code>~/.config/mcp/mcp.json</code>, merging it with any servers already there.',
-      value: json({ mcpServers: { [serverName]: { url: serverUrl, auth: 'oauth' } } }),
+    }],
+    // Muse has no form for adding a server: you ask it in chat to build a
+    // custom connector, and it sends back a link for the sign-in. The prompt
+    // spells out OAuth so Muse doesn't ask for an API key.
+    'muse': [{
+      kind: 'prompt', title: 'Prompt for Muse',
+      value: [
+        'Create a custom connector for my WordPress site and connect to it.',
+        '',
+        `Name: ${serverName}`,
+        `MCP server URL: ${serverUrl}`,
+        'Transport: remote, Streamable HTTP',
+        'Authentication: OAuth. The server supports OAuth discovery and dynamic client registration, so register yourself as a client. Do not ask me for an API key, a client ID or a client secret.',
+        '',
+        'When the connector is ready, give me the sign-in link so I can approve access. After I approve, list the tools the connector offers.',
+      ].join('\n'),
       steps: [
-        'Copy the JSON above into <code>~/.config/mcp/mcp.json</code> and save',
-        `In Pi, run <code>/mcp-auth ${serverName}</code>`,
-        authorizeStep('pi'),
+        'Copy the prompt above',
+        'In Muse, start a new chat, paste it and send',
+        authorizeStep('muse', 'Open the sign-in link Muse gives you.'),
       ],
     }],
     'other': [{
       ...guide,
       steps: [
-        { html: 'Add a remote (Streamable HTTP) MCP server with this URL', ...withUrl },
+        'Add a remote (Streamable HTTP) MCP server with the URL above',
         authorizeStep('other'),
       ],
     }],
@@ -905,15 +743,15 @@ function FieldsContent({ fields }) {
   )
 }
 
-// Builds a file in the browser on click: the .mcpb, or whatever
-// block.download builds (block.value holds its params).
-function McpbContent({ block }) {
+// Builds a file in the browser on click: whatever block.download builds
+// (block.value holds its params).
+function DownloadContent({ block }) {
   const [state, setState] = useState('idle') // 'idle' | 'building' | 'done' | 'error'
 
   async function download() {
     setState('building')
     try {
-      await (block.download || downloadMcpb)(block.value)
+      await block.download(block.value)
       setState('done')
     } catch {
       setState('error')
@@ -1011,7 +849,7 @@ function StepPrompts({ prompts }) {
 }
 
 // A step's screenshot. Every frame has the same fixed height; a capture is
-// shown at its pixel size (half that for an @2x file) and scaled down only
+// shown at its pixel size (half that for a -2x file) and scaled down only
 // when it doesn't fit, so tall dialogs shrink instead of stretching the frame.
 // Clicking opens it full size.
 function StepScreenshot({ screenshot }) {
@@ -1065,7 +903,7 @@ function StepScreenshot({ screenshot }) {
         onLoad={(e) => {
           // A cap rather than a width, so a tall capture still shrinks
           // proportionally to fit the frame's height.
-          if (/@2x\.\w+$/.test(screenshot.src)) e.currentTarget.style.maxWidth = `min(100%, ${e.currentTarget.naturalWidth / 2}px)`
+          if (/-2x\.\w+$/.test(screenshot.src)) e.currentTarget.style.maxWidth = `min(100%, ${e.currentTarget.naturalWidth / 2}px)`
         }}
         className="h-auto w-auto max-h-full max-w-full rounded-lg shadow-md cursor-zoom-in"
       />
@@ -1137,11 +975,11 @@ function BlockVideo({ video }) {
 }
 
 function Block({ block }) {
-  const titleIcon = block.kind === 'mcpb' || block.kind === 'download'
+  const titleIcon = block.kind === 'download'
     ? <Package className="w-4 h-4" />
     : block.kind === 'command'
     ? <Terminal className="w-4 h-4" />
-    : block.kind === 'json'
+    : block.kind === 'json' || block.kind === 'toml'
     ? <FileCode className="w-4 h-4" />
     : block.kind === 'deeplink'
     ? <Link className="w-4 h-4" />
@@ -1154,7 +992,8 @@ function Block({ block }) {
   // What to copy or click comes first; the instructions follow it.
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
-      <div className="p-6 space-y-3">
+      {/* A `video` block is only its video: no install card above it. */}
+      {block.kind !== 'video' && <div className="p-6 space-y-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <span className="text-gray-400">{titleIcon}</span>
           {block.title}
@@ -1174,40 +1013,33 @@ function Block({ block }) {
           </a>
         ) : block.kind === 'fields' ? (
           <FieldsContent fields={block.value} />
-        ) : block.kind === 'mcpb' || block.kind === 'download' ? (
-          <McpbContent block={block} />
+        ) : block.kind === 'download' ? (
+          <DownloadContent block={block} />
         ) : (
           <CodeContent block={block} />
         )}
-      </div>
+      </div>}
 
       {block.video && (
-        <div className="relative border-t border-gray-100 px-6 py-5 space-y-4">
+        <div className={`relative px-6 py-5 space-y-4 ${block.kind === 'video' ? '' : 'border-t border-gray-100'}`}>
           {/* The video is an alternative to the button above, not its next step. */}
           {block.videoIsAlternative && (
             <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 bg-white px-3 text-sm font-medium text-gray-500">or</span>
           )}
           <p className="text-sm font-medium text-gray-500">How to connect</p>
+          {block.videoCopy && (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold text-gray-900">MCP Server URL</p>
+              <UrlField value={block.videoCopy} />
+            </div>
+          )}
           <BlockVideo key={block.video.src} video={block.video} />
         </div>
       )}
 
       {block.steps?.length > 0 && (
         <div className="border-t border-gray-100 px-6 py-5 space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm font-medium text-gray-500">{block.stepsTitle || 'How to install'}</p>
-            {block.videoUrl && (
-              <a
-                href={block.videoUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex flex-shrink-0 items-center gap-2 px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg shadow-sm hover:bg-gray-50 transition-colors"
-              >
-                <Play className="w-4 h-4 text-indigo-500" />
-                Watch video instructions
-              </a>
-            )}
-          </div>
+          <p className="text-sm font-medium text-gray-500">{block.stepsTitle || 'How to install'}</p>
           {/* A timeline: numbered squares joined by a line down to the next step. */}
           <ol>
             {block.steps.map((step, i) => (
@@ -1221,7 +1053,6 @@ function Block({ block }) {
                 {/* A step is an HTML string, or { html, copy, prompts, screenshot } to add a copyable URL, example prompts and an image under it. */}
                 <div className="flex-1 min-w-0 space-y-4 pt-0.5">
                   <p className="text-base font-medium text-gray-900" dangerouslySetInnerHTML={{ __html: typeof step === 'string' ? step : step.html }} />
-                  {step.copy && <UrlField value={step.copy} />}
                   {step.prompts && <StepPrompts prompts={step.prompts} />}
                   {step.screenshot && <StepScreenshot screenshot={step.screenshot} />}
                 </div>
@@ -1251,13 +1082,6 @@ function withFirstPrompt(path) {
   })
 }
 
-// An agent's video walks through its own setup, so it goes on the first of its
-// own blocks: once, and never on blocks added around them like the .mcpb
-// download.
-function withVideo(blocks, videoUrl) {
-  return videoUrl ? blocks.map((block, i) => (i === 0 ? { ...block, videoUrl } : block)) : blocks
-}
-
 function BlockList({ blocks }) {
   const [showManual, setShowManual] = useState(false)
   const primary = withFirstPrompt(blocks.filter((b) => !b.manual))
@@ -1277,7 +1101,7 @@ function BlockList({ blocks }) {
             className="flex items-center gap-2 text-base font-semibold text-gray-500 hover:text-gray-800 transition-colors"
           >
             {showManual ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-            Or install manually
+            {typeof manual[0].manual === 'string' ? manual[0].manual : 'Or install manually'}
           </button>
           {showManual && manual.map((block, i) => <Block key={i} block={block} />)}
         </div>
@@ -1517,29 +1341,23 @@ function GeneratedPasswordNotice({ password }) {
   )
 }
 
-// The application-password + local-proxy flow: the agent runs Automattic's
-// mcp-wordpress-remote proxy locally (npx) and authenticates with a WordPress
-// application password. Shown first on local environments; also the path for
-// clients that can't reach a remote MCP server directly.
-function AppPasswordFlow({ selectedAgent, status }) {
-  const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
-  const defaultName = `${agentMeta.label} App Password`
+// The application-password flow: the agent connects with a WordPress application
+// password sent as a Basic auth header (see ../passwordServers.js). Shown first on local environments; also the path for
+// agents that can't complete the OAuth sign-in.
+function AppPasswordFlow({ agent: agentMeta, connection, onConnect }) {
 
   const [mode, setMode] = useState('generate') // 'generate' | 'existing'
-  const [name, setName] = useState(defaultName)
+  const [name, setName] = useState(`${agentMeta.label} App Password`)
   const [existingPw, setExistingPw] = useState('')
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
-  const [generatedPassword, setGeneratedPassword] = useState(null)
-  const [connection, setConnection] = useState(null)
 
   async function handleGenerate() {
     setGenerating(true)
     setError(null)
     try {
       const data = await api.generate({ name })
-      setGeneratedPassword(data.password)
-      setConnection(data)
+      onConnect({ username: data.username, password: data.password, generated: true })
       notifyParent('credentials-generated', { method: 'password' })
     } catch (e) {
       setError(e.message)
@@ -1549,87 +1367,19 @@ function AppPasswordFlow({ selectedAgent, status }) {
   }
 
   function handleUseExisting() {
-    setConnection(buildArtifacts(
-      initial.serverName,
-      initial.serverUrl,
-      initial.username,
-      existingPw,
-      initial.siteName,
-    ))
-  }
-
-  // Agents without dedicated blocks (client- or server-built) get the generic
-  // "Other" instructions.
-  const agentData = connection?.agents?.find((a) => a.id === selectedAgent)
-    ?? connection?.agents?.find((a) => a.id === 'other')
-
-  // The .mcpb is built client-side from whichever password is in play, so it
-  // works for both the generated (server-built) and existing paths.
-  let blocks = agentData?.blocks ?? []
-  if (connection && PASSWORD_CONFIGS[agentMeta.id]) {
-    blocks = [passwordConfigBlock(agentMeta.id, {
-      name: initial.serverName,
-      serverUrl: initial.serverUrl,
-      username: connection.username ?? initial.username,
-      password: generatedPassword ?? existingPw,
-    })]
-  }
-  if (connection && agentMeta.id === 'chatgpt') {
-    // A ChatGPT plugin to download and upload, built client-side like the
-    // .mcpb, with ChatGPT's own Add MCP server form as the manual fallback.
-    const pluginBlock = {
-      kind: 'download', title: 'One-click install',
-      needsNode: false,
-      hint: 'Download the plugin below and upload it to ChatGPT. This file includes your application password, so keep it private.',
-      button: 'Download ChatGPT plugin',
-      download: downloadChatgptPlugin,
-      steps: chatgptPluginSteps(),
-      value: {
-        serverName: initial.serverName,
-        serverUrl: initial.serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        username: connection.username ?? initial.username,
-        password: generatedPassword ?? existingPw,
-        prompts: PLUGIN_PROMPTS,
-      },
-    }
-    blocks = [pluginBlock, { ...chatgptPasswordBlock({
-      name: initial.serverName,
-      serverUrl: initial.serverUrl,
-      username: connection.username ?? initial.username,
-      password: generatedPassword ?? existingPw,
-    }), manual: true }]
-  }
-  // Every application-password setup except ChatGPT's runs the npx proxy, so each card says it needs Node.js unless its own hint already does.
-  blocks = blocks.map((b) => (
-    b.needsNode === false || /Node\.js/.test(b.hint || '') ? b : { ...b, hint: ['Requires Node.js.', b.hint].filter(Boolean).join(' ') }
-  ))
-  blocks = withVideo(blocks, agentMeta.videoUrl)
-  if (connection && agentMeta.mcpb) {
-    const mcpbBlock = {
-      kind: 'mcpb', title: 'One-click install',
-      hint: 'Download the file below and double click it. Requires Node.js. This file includes your application password, so keep it private.',
-      button: 'Download .mcpb file',
-      value: {
-        serverName: initial.serverName,
-        serverUrl: initial.serverUrl,
-        siteName: initial.siteName,
-        siteIcon: initial.siteIcon,
-        username: connection.username ?? initial.username,
-        password: generatedPassword ?? existingPw,
-      },
-    }
-    // The agent's own instructions (Claude Desktop's JSON config) stay
-    // available as the manual fallback.
-    blocks = agentMeta.id === 'mcpb' ? [mcpbBlock] : [mcpbBlock, ...blocks.map((b) => ({ ...b, manual: true }))]
+    onConnect({ username: initial.username, password: existingPw })
   }
 
   if (connection) {
+    const { generated, ...credentials } = connection
     return (
       <div className="space-y-6">
-        {generatedPassword && <GeneratedPasswordNotice password={generatedPassword} />}
-        <BlockList blocks={blocks} />
+        {generated && <GeneratedPasswordNotice password={credentials.password} />}
+        <BlockList blocks={passwordBlocks(agentMeta, {
+          serverName: initial.serverName,
+          serverUrl: initial.serverUrl,
+          ...credentials,
+        })} />
       </div>
     )
   }
@@ -1642,38 +1392,10 @@ function AppPasswordFlow({ selectedAgent, status }) {
             <KeyRound className="w-6 h-6 text-indigo-500" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-gray-900">Generate an application password</h2>
+            <h2 className="text-xl font-bold text-gray-900">Generate an app password</h2>
             <p className="text-base text-gray-500 mt-0.5">A WordPress credential scoped to your account.</p>
           </div>
         </div>
-
-        {!status.pwAvailable && (
-          <div className="flex items-start gap-2.5 p-4 bg-red-50 border border-red-200 rounded-xl text-base text-red-700">
-            <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" />
-            <span>
-              {status.pwUnavailableReason === 'disabled' || status.pwUnavailableReason === 'disabled_for_user'
-                ? (
-                  status.pwUnavailablePlugin
-                    ? <>Application passwords are disabled by the <strong>{status.pwUnavailablePlugin}</strong> plugin.
-                        {status.pwUnavailableReason === 'disabled_for_user'
-                          ? ' It allows them for other users, but not for your account.'
-                          : ' Disable that restriction (or exclude this site) to generate one.'}
-                      </>
-                    : <>Application passwords are disabled on this site by a plugin or theme, not by HTTPS or the
-                        environment type. Check your security plugins for an "Application Passwords" or "REST API"
-                        restriction and disable it for this site.</>
-                )
-                : <>Application passwords need HTTPS on this site. When{' '}
-                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> is not set, WordPress treats the
-                    site as production and only allows them over HTTPS. Enable HTTPS to generate one. If this
-                    is a local development site, you can instead set{' '}
-                    <code className="font-mono">WP_ENVIRONMENT_TYPE</code> to{' '}
-                    <code className="font-mono">local</code> in <code className="font-mono">wp-config.php</code>.
-                  </>
-              }
-            </span>
-          </div>
-        )}
 
         <div className="space-y-2">
           <label className="block text-base font-medium text-gray-700">Password name</label>
@@ -1692,7 +1414,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
         <div className="flex items-center gap-4">
           <button
             onClick={handleGenerate}
-            disabled={generating || !status.pwAvailable}
+            disabled={generating}
             className="inline-flex items-center gap-2 px-7 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-base font-semibold rounded-lg transition-colors"
           >
             {generating
@@ -1724,7 +1446,7 @@ function AppPasswordFlow({ selectedAgent, status }) {
       </div>
 
       <div className="space-y-2">
-        <label className="block text-base font-medium text-gray-700">Application password</label>
+        <label className="block text-base font-medium text-gray-700">App password</label>
         <input
           type="text"
           value={existingPw}
@@ -1758,72 +1480,111 @@ const AUTH_METHODS = [
     id: 'oauth',
     label: 'OAuth',
     Icon: ShieldCheck,
-    description: 'Sign in and approve access. No password needed.',
+    description: 'Sign in to WordPress and approve access. There\'s no password to copy.',
   },
   {
     id: 'password',
-    label: 'Application Password',
+    label: 'App password',
     Icon: KeyRound,
-    description: 'Use a WordPress application password.',
+    description: 'Creates a WordPress password just for this agent, which you can revoke anytime.',
   },
 ]
 
-// `recommended` is the id of the method to badge, or null when neither can
-// work here. Why OAuth may not work is explained by the warning shown inside
-// the OAuth tab, not on the picker.
-function MethodPicker({ method, onSelect, recommended }) {
+// Tabs that switch everything below them.
+function MethodPicker({ method, onSelect }) {
   return (
-    <div className="grid sm:grid-cols-2 gap-4">
-      {AUTH_METHODS.map(({ id, label, Icon, description }) => {
-        const isSelected = method === id
-        const isRecommended = id === recommended
-        return (
-          <button
-            key={id}
-            onClick={() => onSelect(id)}
-            className={[
-              'flex flex-col items-start gap-2 p-5 rounded-2xl border-2 text-left transition-all',
-              isSelected
-                ? 'border-indigo-500 bg-indigo-50 shadow-md'
-                : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm',
-            ].join(' ')}
-          >
-            <div className="flex items-center gap-2 flex-wrap">
-              <Icon className={`w-5 h-5 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
-              <span className={`text-base font-semibold ${isSelected ? 'text-indigo-700' : 'text-gray-800'}`}>
+    <div className="space-y-3">
+      <div className="p-1 rounded-xl bg-gray-200">
+        <div role="group" aria-label="How to connect" className="relative grid grid-cols-2">
+          {/* One background that slides. Fading one per tab turns both gray halfway. */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 w-1/2 rounded-lg bg-white shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none"
+            style={{ transform: `translateX(${AUTH_METHODS.findIndex(({ id }) => id === method) * 100}%)` }}
+          />
+          {AUTH_METHODS.map(({ id, label, Icon }) => {
+            const isSelected = method === id
+            return (
+              <button
+                key={id}
+                onClick={() => onSelect(id)}
+                aria-pressed={isSelected}
+                className={[
+                  'relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-colors duration-200',
+                  isSelected ? 'text-gray-900' : 'text-gray-600 hover:text-gray-900',
+                ].join(' ')}
+              >
+                <Icon className={`w-4 h-4 flex-shrink-0 transition-colors duration-200 ${isSelected ? 'text-indigo-600' : 'text-gray-400'}`} />
                 {label}
-              </span>
-              {isRecommended && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-semibold uppercase tracking-wide">
-                  <Sparkles className="w-3 h-3" /> Recommended
-                </span>
-              )}
-            </div>
-            <span className={`text-sm ${isSelected ? 'text-indigo-900/70' : 'text-gray-500'}`}>{description}</span>
-          </button>
-        )
-      })}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <p className="px-1 text-sm text-gray-500" style={{ textWrap: 'pretty' }}>
+        {AUTH_METHODS.find(({ id }) => id === method).description}
+      </p>
     </div>
+  )
+}
+
+// What's left to fix before connecting. `primary` makes the app password the
+// page's main button, for when the setup steps aren't shown.
+function Prerequisites({ items, primary, onUsePassword }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <h2 className="px-6 pt-5 pb-3.5 text-sm font-semibold text-gray-900">Before you connect</h2>
+      <ul>
+        {items.map((item) => (
+          <li key={item.title} className="flex flex-wrap items-center gap-3 px-6 py-4 border-t border-gray-100">
+            <div className="flex flex-1 items-start gap-3" style={{ minWidth: '16rem' }}>
+              {item.met
+                ? <CircleCheck className="w-5 h-5 mt-0.5 flex-shrink-0 text-green-600" aria-label="Done" />
+                : <CircleAlert className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" aria-label="To do" />}
+              <div className="flex-1 min-w-0">
+                <p className={`text-base font-medium ${item.met ? 'text-gray-500' : 'text-gray-900'}`}>{item.title}</p>
+                {item.detail && <p className="mt-0.5 text-sm text-gray-500" style={{ textWrap: 'pretty' }}>{item.detail}</p>}
+              </div>
+            </div>
+            {item.offerPassword && (
+              <button
+                onClick={onUsePassword}
+                className={`flex-shrink-0 px-4 py-2 border text-sm font-semibold rounded-lg transition-colors ${primary
+                  ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-500'
+                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}
+              >
+                Use app password
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// Holds back the setup steps while they can't work. When that's only a guess,
+// they can still be shown.
+function SetupGate({ items, onUsePassword, children }) {
+  const [showAnyway, setShowAnyway] = useState(false)
+  if (!items.length) return children
+  return (
+    <>
+      <Prerequisites items={items} primary={!showAnyway} onUsePassword={onUsePassword} />
+      {showAnyway ? children : items.every((item) => item.met || item.guess) && (
+        <button
+          onClick={() => setShowAnyway(true)}
+          className="px-1 text-sm font-medium text-indigo-600 hover:text-indigo-500 transition-colors"
+        >
+          Show the steps anyway
+        </button>
+      )}
+    </>
   )
 }
 
 function GenerateStep({ selectedAgent, status, onBack }) {
   const agentMeta = AGENTS.find((a) => a.id === selectedAgent) || AGENTS[0]
-
-  // OAuth is the default. On a local site a hosted agent can't complete the
-  // sign-in, so the application password leads instead and OAuth is flagged as
-  // possibly not working, though it stays selectable. A CLI agent runs on this
-  // machine, so localhost resolves for it and none of that applies.
-  const localCaveat = isLocalEnvironment() && ! agentMeta.cli
-
-  // Some agents' OAuth connectors only accept https:// URLs, so on an http://
-  // site OAuth can't work there at all.
-  const needsHttps = !!agentMeta.httpsOnly && /^http:\/\//i.test(initial.serverUrl)
-
-  // On a non-local site without HTTPS the plugin keeps its OAuth endpoints
-  // offline, whichever agent is connecting.
-  const oauthBlocked = needsHttps || !status.oauthTransportAllowed
-  const oauthCaveat = oauthBlocked || localCaveat
 
   // An agent the OAuth flow can't serve (the .mcpb entry) goes straight to
   // the application password, with no method picker.
@@ -1833,8 +1594,20 @@ function GenerateStep({ selectedAgent, status, onBack }) {
   // Only point people at the application password when it would work: over
   // plain HTTP WordPress usually blocks it too, and HTTPS is the only way out.
   const canUsePassword = !oauthOnly && status.pwAvailable
-  const recommended = !oauthCaveat ? 'oauth' : canUsePassword ? 'password' : null
-  const [method, setMethod] = useState(passwordOnly ? 'password' : recommended ?? 'oauth')
+
+  // OAuth is the default. Where it can't work (say, a hosted agent and a local
+  // site), the application password leads instead, though OAuth stays
+  // selectable: being local is only a guess.
+  const site = { agent: agentMeta, serverUrl: initial.serverUrl, reach: siteReach(initial.serverUrl, initial.envType), canUsePassword, status }
+  const [method, setMethod] = useState(() => (
+    passwordOnly || (canUsePassword && prerequisites('oauth', site).length) ? 'password' : 'oauth'
+  ))
+
+  // { username, password, generated }. Kept here so that switching tabs doesn't
+  // lose a password that WordPress won't show again.
+  const [connection, setConnection] = useState(null)
+
+  const hasPicker = !passwordOnly && !oauthOnly
 
   useEffect(() => { notifyParent('method-changed', { method }) }, [method])
 
@@ -1849,46 +1622,15 @@ function GenerateStep({ selectedAgent, status, onBack }) {
         Connect <span style={{ color: agentMeta.fg }}>{agentMeta.label}</span>
       </h1>
 
-      {!passwordOnly && !oauthOnly && (
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold text-gray-900">How do you want to authenticate?</h2>
-          <MethodPicker method={method} onSelect={setMethod} recommended={recommended} />
-        </div>
-      )}
+      {hasPicker && <MethodPicker method={method} onSelect={setMethod} />}
 
-      {method === 'oauth' ? (
-        <div className="space-y-4">
-          {localCaveat && (
-            <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
-              <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
-              <span>
-                This looks like a site on your own computer or network. OAuth only works when{' '}
-                {agentMeta.label} can open your site online.{' '}
-                {canUsePassword
-                  ? 'Choose Application Password above, or connect your live site.'
-                  : 'Connect your live site instead.'}
-              </span>
-            </div>
-          )}
-          {oauthBlocked && (
-            <div className="flex items-start gap-2.5 p-4 bg-amber-50 border border-amber-200 rounded-xl text-base text-amber-800">
-              <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-amber-500" />
-              <span>
-                {needsHttps
-                  ? <>{agentMeta.label} only accepts <code>https://</code> server URLs, and this site uses{' '}
-                      <code>http://</code>.</>
-                  : <>OAuth sign-in requires HTTPS, and WordPress doesn't detect it on this site.</>}{' '}
-                {canUsePassword
-                  ? 'Use an application password instead, or serve the site over HTTPS.'
-                  : 'Enable HTTPS on this site, then come back to this page to connect.'}
-              </span>
-            </div>
-          )}
-          <BlockList blocks={withVideo(agentData?.blocks ?? [], agentMeta.oauthVideoUrl)} />
-        </div>
-      ) : (
-        <AppPasswordFlow selectedAgent={selectedAgent} status={status} />
-      )}
+      <div className="space-y-4">
+        <SetupGate key={method} items={prerequisites(method, site)} onUsePassword={() => setMethod('password')}>
+          {method === 'oauth'
+            ? <BlockList blocks={agentData?.blocks ?? []} />
+            : <AppPasswordFlow agent={agentMeta} connection={connection} onConnect={setConnection} />}
+        </SetupGate>
+      </div>
     </div>
   )
 }

@@ -22,9 +22,16 @@ defined( 'ABSPATH' ) || exit;
  * capability (shell, PHP eval, filesystem) to the agents acting on a token,
  * so unlike a generic OAuth server, ONLY administrators / super admins
  * ({@see Config::has_admin_access}) may authorize a client. A logged-in
- * non-admin never sees a consent page: they are sent back to the client with
- * `error=access_denied`, so the agent waiting on the callback learns the
- * request failed instead of hanging until it times out.
+ * non-admin never sees a consent page.
+ *
+ * Nothing here redirects the browser to the client on its own before an
+ * administrator has submitted the consent form. Clients are self-declared
+ * (registration is public, and anyone can publish a metadata document), so
+ * an automatic error redirect would make this endpoint an open redirector: a
+ * link on this site's domain that bounces any visitor to a URL of the
+ * sender's choosing (RFC 9700 §4.11.2). A request that fails before consent
+ * is explained on a page instead, with a link that hands the error back to
+ * the client when the user chooses to follow it.
  */
 final class Authorize {
 
@@ -40,6 +47,19 @@ final class Authorize {
 	private const NONCE_FIELD = 'acfw_oauth_nonce';
 
 	/**
+	 * Form field carrying the ID of the pending request (see
+	 * remember_request()).
+	 */
+	private const REQUEST_FIELD = 'acfw_oauth_request';
+
+	/**
+	 * Transient prefix for pending requests, and how long one may sit on the
+	 * consent page before it has to be started again.
+	 */
+	private const REQUEST_PREFIX = 'acfw_oauth_req_';
+	private const REQUEST_TTL    = 30 * MINUTE_IN_SECONDS;
+
+	/**
 	 * GET /authorize — validate params, check admin login, render consent page.
 	 *
 	 * @param WP_REST_Request $request The incoming REST request.
@@ -52,42 +72,50 @@ final class Authorize {
 
 		$params = self::extract_params( $request );
 
-		// Establish a trusted redirect target first. These two are the only
-		// failures that must render instead of redirecting: without a known
-		// client and a registered redirect_uri there is nowhere safe to send
-		// the user, so anything checked before them would be reported to the
-		// browser alone and leave the agent waiting.
-		$client = Db::get_client_by_id( $params['client_id'] );
-		if ( null === $client ) {
-			return new WP_Error( 'invalid_client', 'Unknown client_id.', array( 'status' => 400 ) );
+		// Establish the client and its redirect target first. Without a known
+		// client and one of its redirect_uris there is nothing to offer the
+		// user a way back to, so these two failures are reported to the
+		// browser alone.
+		//
+		// For a client_id that is a metadata document URL, resolving the
+		// client fetches the document from the client's server (see Clients).
+		// Only do that for an administrator: otherwise any anonymous visitor
+		// could make this site send outbound requests (each holding a worker
+		// for up to the fetch timeout) and fill the cache with documents
+		// nobody will approve. The login redirect needs nothing from the
+		// client, so it can safely come first; the cost is that a broken
+		// document is reported after login rather than before.
+		if ( Clients::is_metadata_url( $params['client_id'] ) ) {
+			self::restore_user_from_cookie();
+
+			if ( ! is_user_logged_in() ) {
+				self::redirect_to_login( $params );
+			}
+
+			// There is no trusted redirect_uri yet, so a non-admin can only be
+			// told in the browser.
+			if ( ! Config::has_admin_access() ) {
+				return new WP_Error(
+					'access_denied',
+					'Only administrators may authorize agent access to this site.',
+					array( 'status' => 403 )
+				);
+			}
 		}
 
-		// Exact-match redirect_uri against the registered list.
-		if ( ! in_array( $params['redirect_uri'], $client['redirect_uris'], true ) ) {
+		// Otherwise this looks up a registered client.
+		$client = Clients::get( $params['client_id'] );
+		if ( is_wp_error( $client ) ) {
+			return $client;
+		}
+
+		// Match redirect_uri against the client's list (exactly, but for the
+		// port of a loopback redirect).
+		if ( ! Server::redirect_uri_allowed( $params['redirect_uri'], $client['redirect_uris'] ) ) {
 			return new WP_Error(
 				'invalid_redirect_uri',
 				'redirect_uri does not match registered URIs.',
 				array( 'status' => 400 )
-			);
-		}
-
-		if ( 'code' !== $params['response_type'] ) {
-			self::redirect_with_error(
-				$params['redirect_uri'],
-				'unsupported_response_type',
-				'Only response_type=code is supported.',
-				$params['state']
-			);
-		}
-
-		// PKCE S256 is mandatory (OAuth 2.1). The redirect_uri is trusted by
-		// this point, so the client is told why rather than left waiting.
-		if ( 'S256' !== $params['code_challenge_method'] || '' === $params['code_challenge'] ) {
-			self::redirect_with_error(
-				$params['redirect_uri'],
-				'invalid_request',
-				'PKCE with S256 is required.',
-				$params['state']
 			);
 		}
 
@@ -96,21 +124,41 @@ final class Authorize {
 		self::restore_user_from_cookie();
 
 		if ( ! is_user_logged_in() ) {
-			$current_url = rest_url( Server::REST_NAMESPACE . '/authorize' ) . '?' . http_build_query( $params );
-			wp_safe_redirect( wp_login_url( $current_url ) );
-			exit;
+			self::redirect_to_login( $params );
 		}
 
-		// Admin-only consent (see class docblock). The client and redirect_uri
-		// are validated above, so this goes back to the waiting agent as an
-		// OAuth error rather than a browser-only 403 that leaves it hanging
-		// until it times out.
+		// From here on a failure is shown, with a link back to the client,
+		// rather than redirected: see the class docblock.
+
+		// Admin-only consent (see class docblock).
 		if ( ! Config::has_admin_access() ) {
-			self::redirect_with_error(
-				$params['redirect_uri'],
+			self::render_error_page(
+				403,
+				__( 'Only administrators can connect an agent to this site.', 'agent-connector' ),
+				$params,
 				'access_denied',
-				'Only administrators may authorize agent access to this site.',
-				$params['state']
+				'Only administrators may authorize agent access to this site.'
+			);
+		}
+
+		if ( 'code' !== $params['response_type'] ) {
+			self::render_error_page(
+				400,
+				__( 'This application sent a request this site does not support.', 'agent-connector' ),
+				$params,
+				'unsupported_response_type',
+				'Only response_type=code is supported.'
+			);
+		}
+
+		// PKCE S256 is mandatory (OAuth 2.1).
+		if ( 'S256' !== $params['code_challenge_method'] || '' === $params['code_challenge'] ) {
+			self::render_error_page(
+				400,
+				__( 'This application sent a request without the protection this site requires (PKCE).', 'agent-connector' ),
+				$params,
+				'invalid_request',
+				'PKCE with S256 is required.'
 			);
 		}
 
@@ -119,37 +167,45 @@ final class Authorize {
 	}
 
 	/**
+	 * Send the browser to the login screen, returning to this request after.
+	 *
+	 * @param array<string,string> $params The authorize request parameters.
+	 * @return never
+	 */
+	private static function redirect_to_login( array $params ): void {
+		$current_url = rest_url( Server::REST_NAMESPACE . '/authorize' ) . '?' . http_build_query( $params );
+		wp_safe_redirect( wp_login_url( $current_url ) );
+		exit;
+	}
+
+	/**
 	 * Hand an error back to the client by redirect (RFC 6749 §4.1.2.1).
 	 *
-	 * Only safe once client_id and redirect_uri have been validated against the
-	 * registered list — before that there is nowhere trustworthy to send the
-	 * user and the caller must return a WP_Error instead. Everything past that
-	 * point should come back here, so a failure reaches the agent waiting on
-	 * the callback instead of only the browser.
+	 * Only for the consent form's own submission (handle_post()), where an
+	 * administrator has just acted on a request whose client and redirect_uri
+	 * were validated. Anything earlier uses render_error_page(): see the
+	 * class docblock.
 	 *
 	 * @param string $redirect_uri Validated redirect URI.
 	 * @param string $error        OAuth error code.
 	 * @param string $description  Human-readable description for the client.
 	 * @param string $state        Client state to echo back; '' when absent.
+	 * @return never
 	 */
 	private static function redirect_with_error( string $redirect_uri, string $error, string $description, string $state = '' ): void {
-		// add_query_arg() does not encode the values it adds, so encode them
-		// here; state must reach the client exactly as it was sent.
-		$args = array(
-			'error'             => rawurlencode( $error ),
-			'error_description' => rawurlencode( $description ),
-		);
-		if ( '' !== $state ) {
-			$args['state'] = rawurlencode( $state );
-		}
-
-		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External client redirect_uri, validated against the registered list by the caller.
-		wp_redirect( add_query_arg( $args, $redirect_uri ) );
+		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External client redirect_uri, validated against the client's list by the caller.
+		wp_redirect( self::error_redirect_url( $redirect_uri, $error, $description, $state ) );
 		exit;
 	}
 
 	/**
 	 * POST /authorize — process the consent form (approve or deny).
+	 *
+	 * The form carries only a request ID and a nonce bound to it. What is
+	 * being approved (client, redirect_uri, PKCE challenge, state) comes from
+	 * the record remember_request() stored when the consent page was shown,
+	 * never from the submission, so the code issued is for exactly what the
+	 * administrator saw, and a record is good for one decision.
 	 *
 	 * @param WP_REST_Request $request The incoming REST request.
 	 * @return WP_Error|void
@@ -158,37 +214,34 @@ final class Authorize {
 		Server::discard_stray_output();
 		self::restore_user_from_cookie();
 
+		$request_id = (string) ( $request->get_param( self::REQUEST_FIELD ) ?? '' );
+		$request_id = 1 === preg_match( '/^[a-f0-9]{32}$/', $request_id ) ? $request_id : '';
+
+		// Bound to the user's session and to this one request. A logged-out
+		// submission fails here too.
 		$nonce = sanitize_text_field( (string) ( $request->get_param( self::NONCE_FIELD ) ?? '' ) );
-		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
+		if ( '' === $request_id || ! wp_verify_nonce( $nonce, self::NONCE_ACTION . '|' . $request_id ) ) {
 			return new WP_Error( 'invalid_nonce', 'Security check failed.', array( 'status' => 403 ) );
 		}
 
-		$action                = sanitize_text_field( (string) ( $request->get_param( 'action' ) ?? '' ) );
-		$client_id             = sanitize_text_field( (string) ( $request->get_param( 'client_id' ) ?? '' ) );
-		$redirect_uri          = Server::sanitize_redirect_uri( $request->get_param( 'redirect_uri' ) );
-		$scope                 = sanitize_text_field( (string) ( $request->get_param( 'scope' ) ?? '' ) );
-		$state                 = self::state_param( $request );
-		$code_challenge        = sanitize_text_field( (string) ( $request->get_param( 'code_challenge' ) ?? '' ) );
-		$code_challenge_method = sanitize_text_field( (string) ( $request->get_param( 'code_challenge_method' ) ?? '' ) );
-
-		// Re-validate client and redirect_uri (defense in depth). This runs
-		// before the access checks below so that when one of them fails there
-		// is already a trusted redirect_uri to report the failure to.
-		$client = Db::get_client_by_id( $client_id );
-		if ( null === $client || ! in_array( $redirect_uri, $client['redirect_uris'], true ) ) {
-			return new WP_Error( 'invalid_client', 'Invalid client or redirect URI.', array( 'status' => 400 ) );
-		}
-
-		// Session expired between rendering the consent page and submitting it.
-		if ( ! is_user_logged_in() ) {
-			self::redirect_with_error(
-				$redirect_uri,
-				'access_denied',
-				'The WordPress session expired before authorization completed.',
-				$state
+		$pending = self::take_request( $request_id );
+		if ( null === $pending ) {
+			return new WP_Error(
+				'invalid_request',
+				'This authorization request has expired or was already answered. Go back to the application and connect again.',
+				array( 'status' => 400 )
 			);
 		}
 
+		$action       = sanitize_text_field( (string) ( $request->get_param( 'action' ) ?? '' ) );
+		$client_id    = $pending['client_id'];
+		$redirect_uri = $pending['redirect_uri'];
+		$state        = $pending['state'];
+
+		// The redirect_uri was checked against the client when the consent
+		// page was shown to this administrator, and this is their own
+		// submission of that page, so failures from here on go back to the
+		// waiting client.
 		if ( ! Config::has_admin_access() ) {
 			self::redirect_with_error(
 				$redirect_uri,
@@ -208,14 +261,32 @@ final class Authorize {
 			);
 		}
 
+		// The client may have been revoked, or have changed its redirect_uris,
+		// while the consent page was open.
+		$client = Clients::get( $client_id );
+		if ( is_wp_error( $client ) || ! Server::redirect_uri_allowed( $redirect_uri, $client['redirect_uris'] ) ) {
+			return new WP_Error( 'invalid_client', 'Invalid client or redirect URI.', array( 'status' => 400 ) );
+		}
+
+		// A metadata-document client is stored on its first approval, so the
+		// token endpoint and the Connections screen can find it.
+		if ( ! Clients::remember( $client ) ) {
+			self::redirect_with_error(
+				$redirect_uri,
+				'server_error',
+				'Could not record the authorized client.',
+				$state
+			);
+		}
+
 		$code = Db::insert_code(
 			array(
 				'client_id'             => $client_id,
 				'user_id'               => get_current_user_id(),
 				'redirect_uri'          => $redirect_uri,
-				'scope'                 => $scope,
-				'code_challenge'        => $code_challenge,
-				'code_challenge_method' => $code_challenge_method,
+				'scope'                 => $pending['scope'],
+				'code_challenge'        => $pending['code_challenge'],
+				'code_challenge_method' => 'S256',
 			)
 		);
 
@@ -235,8 +306,190 @@ final class Authorize {
 			$success_args['state'] = rawurlencode( $state );
 		}
 		$success_url = add_query_arg( $success_args, $redirect_uri );
-		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- External client redirect_uri validated against the registered list above.
+		// phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- The client's redirect_uri, checked against its list before the consent page was shown and again above.
 		wp_redirect( $success_url );
+		exit;
+	}
+
+	/**
+	 * Store the request an administrator is about to be asked about, and
+	 * return its ID for the consent form.
+	 *
+	 * @param array<string,string> $params The validated authorize parameters.
+	 */
+	private static function remember_request( array $params ): string {
+		$request_id = bin2hex( random_bytes( 16 ) );
+
+		set_transient(
+			self::REQUEST_PREFIX . $request_id,
+			array(
+				'user_id'        => get_current_user_id(),
+				'client_id'      => $params['client_id'],
+				'redirect_uri'   => $params['redirect_uri'],
+				'scope'          => $params['scope'],
+				'state'          => $params['state'],
+				'code_challenge' => $params['code_challenge'],
+			),
+			self::REQUEST_TTL
+		);
+
+		return $request_id;
+	}
+
+	/**
+	 * Fetch a pending request and delete it, so it can be answered once.
+	 *
+	 * @param string $request_id ID from remember_request().
+	 * @return array{client_id:string,redirect_uri:string,scope:string,state:string,code_challenge:string}|null
+	 *         Null when it is unknown, expired, already answered, or was shown
+	 *         to a different user.
+	 */
+	private static function take_request( string $request_id ): ?array {
+		$pending = get_transient( self::REQUEST_PREFIX . $request_id );
+		delete_transient( self::REQUEST_PREFIX . $request_id );
+
+		if ( ! is_array( $pending ) || get_current_user_id() !== (int) ( $pending['user_id'] ?? 0 ) ) {
+			return null;
+		}
+
+		$out = array();
+		foreach ( array( 'client_id', 'redirect_uri', 'scope', 'state', 'code_challenge' ) as $key ) {
+			if ( ! is_string( $pending[ $key ] ?? null ) ) {
+				return null;
+			}
+			$out[ $key ] = $pending[ $key ];
+		}
+
+		return $out;
+	}
+
+	/**
+	 * The URL that hands an error to the client (RFC 6749 §4.1.2.1).
+	 *
+	 * @param string $redirect_uri The client's redirect URI.
+	 * @param string $error        OAuth error code.
+	 * @param string $description  Human-readable description for the client.
+	 * @param string $state        Client state to echo back; '' when absent.
+	 */
+	private static function error_redirect_url( string $redirect_uri, string $error, string $description, string $state ): string {
+		// add_query_arg() does not encode the values it adds, so encode them
+		// here; state must reach the client exactly as it was sent.
+		$args = array(
+			'error'             => rawurlencode( $error ),
+			'error_description' => rawurlencode( $description ),
+		);
+		if ( '' !== $state ) {
+			$args['state'] = rawurlencode( $state );
+		}
+
+		return add_query_arg( $args, $redirect_uri );
+	}
+
+	/**
+	 * Headers for the pages this endpoint renders itself.
+	 *
+	 * @param int $status HTTP status code.
+	 */
+	private static function send_page_headers( int $status ): void {
+		status_header( $status );
+		header( 'Content-Type: text/html; charset=utf-8' );
+
+		// Anti-clickjacking. These pages are rendered by the REST API, so they
+		// get none of the framing protection core puts on wp-admin/wp-login. A
+		// framed consent screen would let an attacker with their own client
+		// (DCR is public, and anyone can publish a metadata document) overlay
+		// the Authorize button and trick a logged-in admin into granting a
+		// token that fronts shell/PHP-eval abilities. The nonce is no defense:
+		// it is rendered inside the framed page and submits with it.
+		header( 'X-Frame-Options: DENY' );
+		header( "Content-Security-Policy: frame-ancestors 'none'" );
+
+		// The URL carries state and code_challenge; keep them out of the
+		// Referer sent to any off-site asset (e.g. a CDN-hosted site icon).
+		header( 'Referrer-Policy: no-referrer' );
+
+		// The consent page carries a nonce and a request ID for one user; no
+		// browser or proxy cache should keep a copy.
+		header( 'Cache-Control: no-store' );
+		header( 'Pragma: no-cache' );
+	}
+
+	/**
+	 * Print the consent stylesheet.
+	 */
+	private static function print_styles(): void {
+		wp_register_style(
+			'acfw-oauth-authorize',
+			plugins_url( 'assets/css/oauth-authorize.css', AGENT_CONNECTOR_FOR_WP_FILE ),
+			array(),
+			AGENT_CONNECTOR_FOR_WP_VERSION
+		);
+		wp_print_styles( 'acfw-oauth-authorize' );
+	}
+
+	/**
+	 * Explain why a request can't go ahead, and offer the way back to the
+	 * client, in place of redirecting there (see the class docblock).
+	 *
+	 * Only for a request whose client and redirect_uri have been validated:
+	 * the link goes to that redirect_uri.
+	 *
+	 * @param int                  $status      HTTP status code.
+	 * @param string               $message     What to tell the user (translated).
+	 * @param array<string,string> $params      The authorize request parameters.
+	 * @param string               $error       OAuth error code for the client.
+	 * @param string               $description Error description for the client.
+	 * @return never
+	 */
+	private static function render_error_page( int $status, string $message, array $params, string $error, string $description ): void {
+		$site_name  = get_bloginfo( 'name' );
+		$return_url = self::error_redirect_url( $params['redirect_uri'], $error, $description, $params['state'] );
+
+		// esc_url() drops a URL whose scheme it doesn't know; the redirect
+		// URI's own scheme was validated when the client declared it.
+		$scheme    = strtolower( (string) wp_parse_url( $params['redirect_uri'], PHP_URL_SCHEME ) );
+		$protocols = array_merge( wp_allowed_protocols(), array( $scheme ) );
+
+		self::send_page_headers( $status );
+
+		?><!DOCTYPE html>
+<html <?php language_attributes(); ?>>
+<head>
+	<meta charset="<?php bloginfo( 'charset' ); ?>" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title><?php echo esc_html( __( 'Connection not authorized', 'agent-connector' ) . ' — ' . $site_name ); ?></title>
+		<?php self::print_styles(); ?>
+</head>
+<body>
+	<div class="acfw-oauth-card">
+		<div class="acfw-oauth-header">
+			<h1><?php echo esc_html( $site_name ); ?></h1>
+			<p><?php esc_html_e( 'This connection was not authorized.', 'agent-connector' ); ?></p>
+		</div>
+
+		<div class="acfw-oauth-warning">
+			<?php echo esc_html( $message ); ?>
+		</div>
+
+		<p class="acfw-oauth-redirect">
+			<?php
+			printf(
+				/* translators: %s: origin (scheme + host) of the client's redirect URI */
+				esc_html__( 'You can close this page, or return to %s to let the application know.', 'agent-connector' ),
+				'<strong>' . esc_html( self::redirect_destination_label( $params['redirect_uri'] ) ) . '</strong>'
+			);
+			?>
+		</p>
+
+		<div class="acfw-oauth-actions">
+			<a class="acfw-oauth-btn-deny" rel="noreferrer" href="<?php echo esc_url( $return_url, $protocols ); ?>">
+				<?php esc_html_e( 'Return to the application', 'agent-connector' ); ?>
+			</a>
+		</div>
+	</div>
+</body>
+</html>
+		<?php
 		exit;
 	}
 
@@ -265,11 +518,11 @@ final class Authorize {
 	 * The origin (scheme + host + explicit port) of the client's redirect URI,
 	 * for display on the consent page.
 	 *
-	 * The client name is attacker-chosen (registration is public), so the
-	 * redirect origin is the one signal on the page the client cannot dress
-	 * up: it is where the browser will actually be sent with the
-	 * authorization code. Reduced to the origin because the full URI is
-	 * noise for that judgement (and can be very long).
+	 * The client name is chosen by the client (and, for a registered client,
+	 * by anyone: registration is public), so the redirect origin is a signal
+	 * on the page the client cannot dress up: it is where the browser will
+	 * actually be sent with the authorization code. Reduced to the origin
+	 * because the full URI is noise for that judgement (and can be very long).
 	 *
 	 * @param string $redirect_uri The validated redirect URI.
 	 */
@@ -294,9 +547,9 @@ final class Authorize {
 	private static function extract_params( WP_REST_Request $request ): array {
 		return array(
 			'response_type'         => sanitize_text_field( (string) ( $request->get_param( 'response_type' ) ?? '' ) ),
-			'client_id'             => sanitize_text_field( (string) ( $request->get_param( 'client_id' ) ?? '' ) ),
+			'client_id'             => Clients::sanitize_id( $request->get_param( 'client_id' ) ),
 			'redirect_uri'          => Server::sanitize_redirect_uri( $request->get_param( 'redirect_uri' ) ),
-			'scope'                 => sanitize_text_field( (string) ( $request->get_param( 'scope' ) ?? 'mcp:tools' ) ),
+			'scope'                 => Server::normalize_scope( $request->get_param( 'scope' ) ),
 			'state'                 => self::state_param( $request ),
 			'code_challenge'        => sanitize_text_field( (string) ( $request->get_param( 'code_challenge' ) ?? '' ) ),
 			'code_challenge_method' => sanitize_text_field( (string) ( $request->get_param( 'code_challenge_method' ) ?? '' ) ),
@@ -329,34 +582,15 @@ final class Authorize {
 		$current_user = wp_get_current_user();
 		$site_name    = get_bloginfo( 'name' );
 		$site_icon    = get_site_icon_url( 64 );
-		$nonce        = wp_create_nonce( self::NONCE_ACTION );
+		$request_id   = self::remember_request( $params );
+		$nonce        = wp_create_nonce( self::NONCE_ACTION . '|' . $request_id );
 		$form_action  = rest_url( Server::REST_NAMESPACE . '/authorize' );
 
-		$scope_labels = array(
-			'mcp:tools' => __( 'Use MCP tools and abilities on your site', 'agent-connector-for-wp' ),
-			'mcp:read'  => __( 'Read content and data from your site', 'agent-connector-for-wp' ),
-			'mcp:write' => __( 'Create and modify content on your site', 'agent-connector-for-wp' ),
-		);
+		// The domain serving a metadata document vouches for the client; a
+		// registered client has nothing comparable to show.
+		$client_host = Clients::metadata_host( (string) $client['client_id'] );
 
-		$requested_scopes = array_map( 'trim', explode( ' ', $params['scope'] ) );
-
-		Server::send_cors_headers();
-		status_header( 200 );
-		header( 'Content-Type: text/html; charset=utf-8' );
-
-		// Anti-clickjacking. This page is rendered by the REST API, so it gets
-		// none of the framing protection core puts on wp-admin/wp-login. A
-		// framed consent screen would let an attacker who registered their own
-		// client (DCR is public) overlay the Authorize button and trick a
-		// logged-in admin into granting a token that fronts shell/PHP-eval
-		// abilities. The nonce below is no defense: it is rendered inside the
-		// framed page and submits with it.
-		header( 'X-Frame-Options: DENY' );
-		header( "Content-Security-Policy: frame-ancestors 'none'" );
-
-		// The URL carries state and code_challenge; keep them out of the
-		// Referer sent to any off-site asset (e.g. a CDN-hosted site icon).
-		header( 'Referrer-Policy: no-referrer' );
+		self::send_page_headers( 200 );
 
 		?><!DOCTYPE html>
 <html <?php language_attributes(); ?>>
@@ -366,18 +600,10 @@ final class Authorize {
 	<title>
 		<?php
 		/* translators: %s: client application name */
-		echo esc_html( sprintf( __( 'Authorize %s', 'agent-connector-for-wp' ), (string) $client['client_name'] ) . ' — ' . $site_name );
+		echo esc_html( sprintf( __( 'Authorize %s', 'agent-connector' ), (string) $client['client_name'] ) . ' — ' . $site_name );
 		?>
 	</title>
-		<?php
-		wp_register_style(
-			'acfw-oauth-authorize',
-			plugins_url( 'assets/css/oauth-authorize.css', AGENT_CONNECTOR_FOR_WP_FILE ),
-			array(),
-			AGENT_CONNECTOR_FOR_WP_VERSION
-		);
-		wp_print_styles( 'acfw-oauth-authorize' );
-		?>
+		<?php self::print_styles(); ?>
 </head>
 <body>
 	<div class="acfw-oauth-card">
@@ -390,7 +616,7 @@ final class Authorize {
 				<?php
 				printf(
 					/* translators: %s: client application name */
-					esc_html__( 'The application %s is requesting agent access to your site.', 'agent-connector-for-wp' ),
+					esc_html__( 'The application %s is requesting agent access to your site.', 'agent-connector' ),
 					'<strong>' . esc_html( (string) $client['client_name'] ) . '</strong>'
 				);
 				?>
@@ -398,23 +624,39 @@ final class Authorize {
 		</div>
 
 		<div class="acfw-oauth-warning">
-			<?php esc_html_e( 'Warning: Agent Connector gives your agent admin-equivalent capabilities to this WordPress installation. Only authorize applications you trust.', 'agent-connector-for-wp' ); ?>
+			<?php esc_html_e( 'Warning: Agent Connector gives your agent admin-equivalent capabilities to this WordPress installation. Only authorize applications you trust.', 'agent-connector' ); ?>
 		</div>
 
 		<div class="acfw-oauth-scopes">
-			<h3><?php esc_html_e( 'Requested permissions', 'agent-connector-for-wp' ); ?></h3>
+			<h3><?php esc_html_e( 'What authorizing allows', 'agent-connector' ); ?></h3>
+			<?php
+			// Fixed text, whatever scope the client asked for. Every token
+			// carries the authorizing administrator's full access (abilities
+			// are gated by Support\Governance, not by scope), so listing the
+			// requested scopes here would promise limits that don't exist.
+			?>
 			<ul>
-				<?php foreach ( $requested_scopes as $requested_scope ) : ?>
-					<li><?php echo esc_html( $scope_labels[ $requested_scope ] ?? $requested_scope ); ?></li>
-				<?php endforeach; ?>
+				<li><?php esc_html_e( 'Use every tool and ability enabled on this site, with your administrator rights', 'agent-connector' ); ?></li>
 			</ul>
 		</div>
+
+		<?php if ( '' !== $client_host ) : ?>
+			<p class="acfw-oauth-redirect">
+				<?php
+				printf(
+					/* translators: %s: domain hosting the client's metadata document */
+					esc_html__( 'This application is identified by %s.', 'agent-connector' ),
+					'<strong>' . esc_html( $client_host ) . '</strong>'
+				);
+				?>
+			</p>
+		<?php endif; ?>
 
 		<p class="acfw-oauth-redirect">
 			<?php
 			printf(
 				/* translators: %s: origin (scheme + host) of the client's redirect URI */
-				esc_html__( 'After you authorize, your browser will be sent back to %s to hand the application its access.', 'agent-connector-for-wp' ),
+				esc_html__( 'After you authorize, your browser will be sent back to %s to hand the application its access.', 'agent-connector' ),
 				'<strong>' . esc_html( self::redirect_destination_label( $params['redirect_uri'] ) ) . '</strong>'
 			);
 			?>
@@ -424,7 +666,7 @@ final class Authorize {
 			<?php
 			printf(
 				/* translators: %s: current user display name */
-				esc_html__( 'Logged in as %s', 'agent-connector-for-wp' ),
+				esc_html__( 'Logged in as %s', 'agent-connector' ),
 				'<strong>' . esc_html( $current_user->display_name ) . '</strong>'
 			);
 			?>
@@ -432,19 +674,14 @@ final class Authorize {
 
 		<form method="post" action="<?php echo esc_url( $form_action ); ?>">
 			<input type="hidden" name="<?php echo esc_attr( self::NONCE_FIELD ); ?>" value="<?php echo esc_attr( $nonce ); ?>" />
-			<input type="hidden" name="client_id" value="<?php echo esc_attr( $params['client_id'] ); ?>" />
-			<input type="hidden" name="redirect_uri" value="<?php echo esc_attr( $params['redirect_uri'] ); ?>" />
-			<input type="hidden" name="scope" value="<?php echo esc_attr( $params['scope'] ); ?>" />
-			<input type="hidden" name="state" value="<?php echo esc_attr( $params['state'] ); ?>" />
-			<input type="hidden" name="code_challenge" value="<?php echo esc_attr( $params['code_challenge'] ); ?>" />
-			<input type="hidden" name="code_challenge_method" value="<?php echo esc_attr( $params['code_challenge_method'] ); ?>" />
+			<input type="hidden" name="<?php echo esc_attr( self::REQUEST_FIELD ); ?>" value="<?php echo esc_attr( $request_id ); ?>" />
 
 			<div class="acfw-oauth-actions">
 				<button type="submit" name="action" value="deny" class="acfw-oauth-btn-deny">
-					<?php esc_html_e( 'Deny', 'agent-connector-for-wp' ); ?>
+					<?php esc_html_e( 'Deny', 'agent-connector' ); ?>
 				</button>
 				<button type="submit" name="action" value="authorize" class="acfw-oauth-btn-authorize">
-					<?php esc_html_e( 'Authorize', 'agent-connector-for-wp' ); ?>
+					<?php esc_html_e( 'Authorize', 'agent-connector' ); ?>
 				</button>
 			</div>
 		</form>
