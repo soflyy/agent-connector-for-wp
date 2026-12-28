@@ -86,10 +86,6 @@ const STEP_SCREENSHOTS = {
   'antigravity/submit': 'antigravity/06-enter-code-2x.webp',
   'pi/authorize': 'pi/01-authorize.webp',
   'other/authorize': 'other/01-authorize.webp',
-  'chatgpt/plugin-sidebar': 'chatgpt/plugin-01-plugins-2x.webp',
-  'chatgpt/plugin-upload': 'chatgpt/plugin-02-upload-archive-2x.webp',
-  'chatgpt/plugin-add': 'chatgpt/plugin-03-add-plugin-2x.webp',
-  'chatgpt/plugin-connect': 'chatgpt/plugin-04-connect-2x.webp',
   'chatgpt/password-settings': 'chatgpt/password-01-settings-mcps-2x.webp',
   'chatgpt/password-add': 'chatgpt/password-02-add-mcp-server-2x.webp',
   'chatgpt/password-url': 'chatgpt/password-03-url-2x.webp',
@@ -131,7 +127,6 @@ const PASSWORD_SETUPS = {
     hint: KEEP_PRIVATE,
     button: 'Download ChatGPT plugin',
     download: downloadChatgptPlugin,
-    steps: chatgptPluginSteps(),
     video: connectVideo('chatgpt-plugin-instructions.mp4', 'chatgpt/plugin-video-poster.webp', 'How to add your site to ChatGPT with the plugin file'),
     value: sitePlugin(p),
   }, { ...chatgptPasswordBlock(p), manual: true }],
@@ -240,16 +235,6 @@ function authHeaderFields(heading, keyLabel, { username, password }) {
 
 function passwordBlocks(agent, params) {
   return (PASSWORD_SETUPS[agent.id] || PASSWORD_SETUPS.other)(params)
-}
-
-// Installing the downloaded ChatGPT plugin with an application password.
-function chatgptPluginSteps() {
-  return [
-    shot('chatgpt/plugin-sidebar', 'In ChatGPT, click <strong>Plugins</strong> in the sidebar', 'Plugins in the sidebar'),
-    shot('chatgpt/plugin-upload', 'Click <strong>Add</strong>, then <strong>Upload plugin archive</strong>', 'Add → Upload plugin archive'),
-    shot('chatgpt/plugin-add', 'Drag in the file you downloaded (or use <strong>click to upload</strong>), then click <strong>Add plugin</strong>', 'New Plugin dialog'),
-    shot('chatgpt/plugin-connect', 'Click <strong>Connect</strong>', 'Connect button on the plugin page'),
-  ]
 }
 
 // ChatGPT's application-password setup: its own "Connect to a custom MCP"
