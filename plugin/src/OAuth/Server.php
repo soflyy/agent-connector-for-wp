@@ -1,6 +1,6 @@
 <?php
 /**
- * OAuth 2.1 server orchestrator: discovery, routes, DCR, CORS.
+ * OAuth 2.1 server orchestrator: discovery, routes, client registration, CORS.
  *
  * @package AgentConnectorForWp
  */
@@ -23,10 +23,15 @@ defined( 'ABSPATH' ) || exit;
  * Streamable HTTP — no mcp-wordpress-remote proxy or application password
  * required.
  *
+ * Clients identify themselves with a Client ID Metadata Document: the
+ * client_id is an HTTPS URL serving the client's metadata, fetched on demand
+ * by {@see Clients}. Dynamic Client Registration stays available as a
+ * fallback for clients that don't support metadata documents yet.
+ *
  * Registers:
  *   - /.well-known/oauth-protected-resource and
  *     /.well-known/oauth-authorization-server discovery documents,
- *   - REST routes under `acfw-auth/v1`: /register (DCR, RFC 7591),
+ *   - REST routes under `acfw-auth/v1`: /register (DCR fallback, RFC 7591),
  *     /authorize (consent), /token (RFC 6749 §4.1.3), /revoke (RFC 7009),
  *   - CORS handling for the OAuth and MCP endpoints, and
  *   - the Bearer token {@see Interceptor} on MCP requests.
@@ -48,6 +53,28 @@ final class Server {
 	 * @var string[]
 	 */
 	private const SCOPES = array( 'mcp:tools', 'mcp:read', 'mcp:write' );
+
+	/**
+	 * Grant types the token endpoint implements.
+	 *
+	 * @var string[]
+	 */
+	private const GRANT_TYPES = array( 'authorization_code', 'refresh_token' );
+
+	/**
+	 * Default cap on dynamically registered clients that hold no token (see
+	 * Db::prune_pending_clients()). Real clients get a token within minutes
+	 * of registering, so only a handful are ever pending at once. Filterable
+	 * with `agent_connector_for_wp_oauth_max_pending_clients`.
+	 */
+	private const MAX_PENDING_CLIENTS = 100;
+
+	/**
+	 * Limits on the redirect_uris a client may register. Real clients list
+	 * one or two short URIs.
+	 */
+	private const MAX_REDIRECT_URIS       = 10;
+	private const MAX_REDIRECT_URI_LENGTH = 2048;
 
 	/**
 	 * Bootstrap all OAuth hooks and filters. Call once from the plugin
@@ -170,9 +197,13 @@ final class Server {
 				'revocation_endpoint'                   => rest_url( self::REST_NAMESPACE . '/revoke' ),
 				'scopes_supported'                      => self::SCOPES,
 				'response_types_supported'              => array( 'code' ),
-				'grant_types_supported'                 => array( 'authorization_code', 'refresh_token' ),
+				'grant_types_supported'                 => self::GRANT_TYPES,
 				'token_endpoint_auth_methods_supported' => array( 'none', 'client_secret_post' ),
 				'code_challenge_methods_supported'      => array( 'S256' ),
+				// Clients that support it identify themselves with a metadata
+				// document URL and skip registration_endpoint, which remains
+				// for those that don't.
+				'client_id_metadata_document_supported' => true,
 			)
 		);
 	}
@@ -183,12 +214,16 @@ final class Server {
 	 * Every route below is intentionally public (`__return_true`) per the
 	 * OAuth 2.1 specification; the security lives inside each handler:
 	 *
-	 *  - /register : DCR (RFC 7591) — validates client metadata; HTTPS-only
-	 *                redirect_uris.
+	 *  - /register : DCR (RFC 7591), the fallback for clients without a
+	 *                metadata document — validates client metadata (HTTPS,
+	 *                loopback or native-app redirect_uris; supported
+	 *                grant_types only) and caps the registrations that never
+	 *                received a token (Db::prune_pending_clients).
 	 *  - /authorize: consent page — requires a logged-in administrator
 	 *                (Config::has_admin_access); verifies a nonce on POST;
-	 *                validates client + exact redirect_uri + PKCE S256; served
-	 *                with anti-framing headers.
+	 *                resolves the client (metadata document or registration),
+	 *                validates its redirect_uri + PKCE S256; served with
+	 *                anti-framing headers.
 	 *  - /token    : code exchange — validates code, PKCE verifier, client_id,
 	 *                client_secret (confidential clients only), redirect_uri;
 	 *                atomically claimed single-use codes; reuse revokes the
@@ -247,6 +282,9 @@ final class Server {
 	/**
 	 * Handle Dynamic Client Registration (RFC 7591).
 	 *
+	 * The fallback for clients that can't identify themselves with a Client ID
+	 * Metadata Document (see {@see Clients}); those never call this.
+	 *
 	 * @param WP_REST_Request $request The incoming REST request.
 	 * @return WP_REST_Response|WP_Error
 	 */
@@ -254,9 +292,9 @@ final class Server {
 		$body = $request->get_json_params();
 		$body = is_array( $body ) ? $body : array();
 
-		$client_name    = sanitize_text_field( (string) ( $body['client_name'] ?? '' ) );
+		$client_name    = is_string( $body['client_name'] ?? null ) ? sanitize_text_field( $body['client_name'] ) : '';
 		$redirect_uris  = $body['redirect_uris'] ?? array();
-		$grant_types    = $body['grant_types'] ?? array( 'authorization_code', 'refresh_token' );
+		$grant_types    = $body['grant_types'] ?? self::GRANT_TYPES;
 		$response_types = $body['response_types'] ?? array( 'code' );
 		$auth_method    = sanitize_text_field( (string) ( $body['token_endpoint_auth_method'] ?? 'none' ) );
 
@@ -268,11 +306,39 @@ final class Server {
 			);
 		}
 
+		if ( count( $redirect_uris ) > self::MAX_REDIRECT_URIS ) {
+			return new WP_Error(
+				'invalid_redirect_uri',
+				sprintf( 'At most %d redirect_uris may be registered.', self::MAX_REDIRECT_URIS ),
+				array( 'status' => 400 )
+			);
+		}
+
+		// Only the grants this server implements, and authorization_code must
+		// be one of them: it is the only way a client gets its first token.
+		if ( ! self::is_string_subset( $grant_types, self::GRANT_TYPES ) || ! in_array( 'authorization_code', $grant_types, true ) ) {
+			return new WP_Error(
+				'invalid_client_metadata',
+				'grant_types must include "authorization_code" and may otherwise only contain "refresh_token".',
+				array( 'status' => 400 )
+			);
+		}
+		$grant_types = array_values( array_unique( $grant_types ) );
+
+		if ( ! self::is_string_subset( $response_types, array( 'code' ) ) || array() === $response_types ) {
+			return new WP_Error(
+				'invalid_client_metadata',
+				'response_types may only contain "code".',
+				array( 'status' => 400 )
+			);
+		}
+		$response_types = array( 'code' );
+
 		foreach ( $redirect_uris as $uri ) {
-			if ( ! self::is_valid_redirect_uri( (string) $uri ) ) {
+			if ( ! is_string( $uri ) || strlen( $uri ) > self::MAX_REDIRECT_URI_LENGTH || ! self::is_valid_redirect_uri( $uri ) ) {
 				return new WP_Error(
 					'invalid_redirect_uri',
-					'Each redirect_uri must be an HTTPS URL, an http:// loopback address (localhost, 127.0.0.1, [::1]), or a native app URI scheme such as cursor://.',
+					'Each redirect_uri must be an HTTPS URL with a plain ASCII hostname, an http:// loopback address (localhost, 127.0.0.1, [::1]), or a supported native app URI scheme such as cursor://.',
 					array( 'status' => 400 )
 				);
 			}
@@ -291,9 +357,13 @@ final class Server {
 			);
 		}
 
+		// Public endpoint: keep the never-authorized registrations bounded
+		// before adding one more.
+		Db::prune_pending_clients( self::max_pending_clients() );
+
 		$client = Db::insert_client(
 			array(
-				'client_name'                => $client_name,
+				'client_name'                => mb_substr( $client_name, 0, 255 ),
 				'redirect_uris'              => $redirect_uris,
 				'grant_types'                => $grant_types,
 				'token_endpoint_auth_method' => $auth_method,
@@ -321,26 +391,79 @@ final class Server {
 	}
 
 	/**
+	 * Most dynamically registered clients without a token to keep.
+	 */
+	private static function max_pending_clients(): int {
+		return max( 1, (int) apply_filters( 'agent_connector_for_wp_oauth_max_pending_clients', self::MAX_PENDING_CLIENTS ) );
+	}
+
+	/**
+	 * Whether $values is a list of strings drawn from $allowed.
+	 *
+	 * @param mixed    $values  Client-supplied metadata value.
+	 * @param string[] $allowed Accepted values.
+	 */
+	private static function is_string_subset( $values, array $allowed ): bool {
+		if ( ! is_array( $values ) || ! array_is_list( $values ) ) {
+			return false;
+		}
+
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) || ! in_array( $value, $allowed, true ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Schemes a redirect_uri may never use, even as a native-app scheme: ones a
 	 * browser would execute or resolve locally instead of handing to an app.
 	 */
 	private const BLOCKED_REDIRECT_SCHEMES = array( 'javascript', 'data', 'vbscript', 'file', 'blob', 'about', 'filesystem', 'view-source', 'ftp', 'ws', 'wss' );
 
 	/**
-	 * Validate a client-supplied redirect_uri for Dynamic Client Registration.
+	 * Native-app schemes a redirect_uri may use, besides reverse-domain ones
+	 * (see is_native_redirect_scheme()). Extend with the
+	 * `agent_connector_for_wp_oauth_redirect_schemes` filter.
+	 *
+	 * An allowlist rather than "anything not blocked": the authorize endpoint
+	 * sends the browser to this URI, and an operating system registers plenty
+	 * of schemes that act on a link without being an MCP client (search-ms:,
+	 * ms-msdt:, tel:, ...). Public registration must not turn this site into a
+	 * launcher for those.
+	 *
+	 * @var string[]
+	 */
+	private const NATIVE_REDIRECT_SCHEMES = array( 'cursor', 'vscode', 'vscode-insiders', 'vscodium', 'windsurf', 'zed', 'claude', 'raycast', 'goose', 'warp', 'kiro', 'trae', 'cline', 'lmstudio', 'jetbrains' );
+
+	/**
+	 * Validate a client-supplied redirect_uri, whether registered through DCR
+	 * or listed in a Client ID Metadata Document.
 	 *
 	 * Accepts:
 	 * - HTTPS URLs (remote/web clients such as claude.ai);
 	 * - http:// loopback URLs (localhost, 127.0.0.1, [::1]), which native and
 	 *   CLI clients listen on (RFC 8252 §7.3);
 	 * - private-use URI schemes that desktop apps register with the OS, such
-	 *   as cursor://anysphere.cursor-mcp/oauth/callback (RFC 8252 §7.1).
-	 *   PKCE, which the authorize endpoint requires, is what makes these safe:
-	 *   another app claiming the same scheme gets a code it can't redeem.
+	 *   as cursor://anysphere.cursor-mcp/oauth/callback (RFC 8252 §7.1): the
+	 *   known ones in NATIVE_REDIRECT_SCHEMES, and any reverse-domain scheme
+	 *   (com.example.app:/callback). PKCE, which the authorize endpoint
+	 *   requires, is what makes these safe: another app claiming the same
+	 *   scheme gets a code it can't redeem.
 	 *
 	 * Plain http:// to a non-loopback host is rejected: the authorization code
 	 * would cross the network in cleartext. So are schemes a browser would run
 	 * itself (javascript:, data:, file:, ...), see BLOCKED_REDIRECT_SCHEMES.
+	 *
+	 * Printable ASCII only, and a web URI's host must be a plain hostname. The
+	 * consent page shows that host as the one thing a client cannot dress up,
+	 * so it has to read the way the browser will resolve it: a Unicode
+	 * look-alike (a Cyrillic "а" in claude.ai) or a percent-encoded host would
+	 * display as one domain and send the code to another. An internationalized
+	 * domain is still accepted in its punycode (xn--) form, which is what gets
+	 * displayed.
 	 *
 	 * Only values that sanitization leaves unchanged pass, so an accepted URI
 	 * can be stored and compared verbatim.
@@ -359,26 +482,147 @@ final class Server {
 			return false;
 		}
 
-		$host = strtolower( (string) wp_parse_url( $uri, PHP_URL_HOST ) );
-
-		if ( 'https' === $scheme ) {
-			return '' !== $host;
+		if ( 1 !== preg_match( '/^[\x21-\x7e]+$/', $uri ) ) {
+			return false;
 		}
 
-		if ( 'http' === $scheme ) {
-			// Loopback only. wp_parse_url returns [::1] for IPv6 as "[::1]".
-			return in_array( $host, array( 'localhost', '127.0.0.1', '[::1]', '::1' ), true );
+		$parts = wp_parse_url( $uri );
+		if ( ! is_array( $parts ) ) {
+			return false;
+		}
+		$host = strtolower( (string) ( $parts['host'] ?? '' ) );
+
+		if ( 'https' === $scheme || 'http' === $scheme ) {
+			// No credentials part: "https://claude.ai@evil.example/" reads as
+			// one site and goes to another.
+			if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+				return false;
+			}
+
+			if ( 'http' === $scheme ) {
+				// Loopback only. wp_parse_url returns [::1] for IPv6 as "[::1]".
+				return in_array( $host, array( 'localhost', '127.0.0.1', '[::1]', '::1' ), true );
+			}
+
+			return self::is_plain_host( $host );
 		}
 
 		// A native-app scheme needs something after "scheme:" to route on.
-		return ! in_array( $scheme, self::BLOCKED_REDIRECT_SCHEMES, true )
+		return self::is_native_redirect_scheme( $scheme )
 			&& strlen( $uri ) > strlen( $scheme ) + 1;
 	}
 
 	/**
+	 * Whether a host is a plain DNS name (letters, digits, hyphens, dots) or a
+	 * bracketed IPv6 literal, i.e. something that is displayed exactly as the
+	 * browser resolves it.
+	 *
+	 * @param string $host Lowercased host from wp_parse_url().
+	 */
+	private static function is_plain_host( string $host ): bool {
+		if ( 1 === preg_match( '/^\[[0-9a-f:.]+\]$/', $host ) ) {
+			return true;
+		}
+
+		return strlen( $host ) <= 253
+			&& 1 === preg_match( '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $host );
+	}
+
+	/**
+	 * Whether a scheme is one a native MCP client may redirect to: a known
+	 * client's scheme, or a reverse-domain one (RFC 8252 §7.1 recommends
+	 * those, and no operating-system handler is named that way).
+	 *
+	 * @param string $scheme Lowercased URI scheme.
+	 */
+	private static function is_native_redirect_scheme( string $scheme ): bool {
+		if ( in_array( $scheme, self::BLOCKED_REDIRECT_SCHEMES, true ) ) {
+			return false;
+		}
+
+		if ( false !== strpos( $scheme, '.' ) ) {
+			return true;
+		}
+
+		/**
+		 * Filters the native-app URI schemes accepted in a redirect_uri.
+		 *
+		 * Add the scheme of an MCP client that redirects to its own scheme and
+		 * isn't listed. Schemes a browser would run itself (javascript:,
+		 * data:, ...) are refused whatever this returns.
+		 *
+		 * @param string[] $schemes Lowercase schemes, without "://".
+		 */
+		$schemes = (array) apply_filters( 'agent_connector_for_wp_oauth_redirect_schemes', self::NATIVE_REDIRECT_SCHEMES );
+
+		return in_array( $scheme, array_map( 'strval', $schemes ), true );
+	}
+
+	/**
+	 * Reduce a requested scope to the scopes this server knows.
+	 *
+	 * Anything else is dropped rather than stored or shown: the value comes
+	 * from the client, so an unknown "scope" is free text it could use to
+	 * describe itself on the consent page. Falls back to mcp:tools, the
+	 * default, when nothing known is left.
+	 *
+	 * @param mixed $scope The raw scope parameter (space-separated).
+	 */
+	public static function normalize_scope( $scope ): string {
+		$requested = is_string( $scope ) ? preg_split( '/\s+/', $scope, -1, PREG_SPLIT_NO_EMPTY ) : array();
+		$known     = array_values( array_intersect( self::SCOPES, is_array( $requested ) ? $requested : array() ) );
+
+		return array() === $known ? 'mcp:tools' : implode( ' ', $known );
+	}
+
+	/**
+	 * Whether a requested redirect_uri is one of the client's.
+	 *
+	 * Matches exactly, except that a loopback redirect may use any port
+	 * (RFC 8252 §7.3): native and CLI clients listen on whichever port is free,
+	 * while a metadata document can only list a fixed URI.
+	 *
+	 * @param string   $redirect_uri The redirect_uri from the request, already sanitized.
+	 * @param string[] $registered   The client's redirect_uris.
+	 */
+	public static function redirect_uri_allowed( string $redirect_uri, array $registered ): bool {
+		if ( '' === $redirect_uri ) {
+			return false;
+		}
+
+		if ( in_array( $redirect_uri, $registered, true ) ) {
+			return true;
+		}
+
+		$portless = self::without_loopback_port( $redirect_uri );
+		if ( null === $portless ) {
+			return false;
+		}
+
+		foreach ( $registered as $uri ) {
+			if ( is_string( $uri ) && self::without_loopback_port( $uri ) === $portless ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * A loopback http:// URI with its port removed, or null for any other URI.
+	 *
+	 * @param string $uri The redirect URI.
+	 */
+	private static function without_loopback_port( string $uri ): ?string {
+		$portless = preg_replace( '#^(http://(?:127\.0\.0\.1|\[::1\]|localhost))(?::\d+)?(?=[/?]|$)#i', '$1', $uri, 1, $count );
+
+		return 1 === $count && is_string( $portless ) ? $portless : null;
+	}
+
+	/**
 	 * A redirect_uri from a request, returned verbatim when it's one this
-	 * server could have registered, or '' otherwise. Callers then compare it
-	 * exactly against the client's registered list.
+	 * server could accept, or '' otherwise. Callers then check it against the
+	 * client's list with redirect_uri_allowed().
 	 *
 	 * @param mixed $uri The raw request parameter.
 	 */
@@ -413,10 +657,44 @@ final class Server {
 	}
 
 	/**
+	 * Whether an Origin is a page served from the user's own machine
+	 * (http://localhost, http://127.0.0.1 or http://[::1], on any port).
+	 *
+	 * Allowed by default so browser-based developer tools that run locally,
+	 * such as the MCP Inspector, work without configuration: their port
+	 * varies, so they can't be listed. A remote website can't claim such an
+	 * origin, and every endpoint still requires its own credentials (a
+	 * Bearer token, a code plus PKCE verifier), which CORS never replaces.
+	 *
+	 * @param string $origin The request's Origin header.
+	 */
+	private static function is_allowed_loopback_origin( string $origin ): bool {
+		if ( 1 !== preg_match( '#^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$#', $origin ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether loopback origins may make cross-origin OAuth/MCP
+		 * requests. Return false to allow only the listed origins.
+		 *
+		 * @param bool   $allow  Whether to allow the origin. Default true.
+		 * @param string $origin The loopback origin, e.g. http://localhost:6274.
+		 */
+		return (bool) apply_filters( 'agent_connector_for_wp_oauth_allow_loopback_origins', true, $origin );
+	}
+
+	/**
 	 * Send CORS headers when the Origin is allowed.
 	 *
-	 * Defaults to Claude's origins; extend via the
-	 * `agent_connector_for_wp_oauth_allowed_origins` filter.
+	 * Defaults to the popular browser-based agent clients; extend via the
+	 * `agent_connector_for_wp_oauth_allowed_origins` filter. Loopback origins
+	 * are allowed too, see is_allowed_loopback_origin().
+	 *
+	 * Two things core does for every REST response are undone here, on the
+	 * routes this is called for: it echoes back whatever Origin asked, which
+	 * would make the list above decorative, and it allows credentials. These
+	 * endpoints authenticate with a Bearer token or a body parameter, never a
+	 * cookie, so no cross-origin page has a reason to send them credentials.
 	 */
 	public static function send_cors_headers(): void {
 		$origin = isset( $_SERVER['HTTP_ORIGIN'] )
@@ -427,7 +705,7 @@ final class Server {
 		 * Filters the origins allowed to make cross-origin OAuth/MCP requests.
 		 *
 		 * Defaults cover the popular browser-based agent clients. Native/desktop
-		 * clients (Claude Desktop, Cursor, VS Code, etc.) don't send an Origin
+		 * clients (Claude Desktop, Grok Build, VS Code, etc.) don't send an Origin
 		 * header, so they are unaffected by CORS and need no entry here.
 		 *
 		 * @param string[] $origins Allowed origins (scheme + host, no trailing slash).
@@ -455,13 +733,15 @@ final class Server {
 			)
 		);
 
-		if ( in_array( $origin, $allowed_origins, true ) ) {
+		if ( in_array( $origin, $allowed_origins, true ) || self::is_allowed_loopback_origin( $origin ) ) {
 			header( 'Access-Control-Allow-Origin: ' . $origin );
+		} else {
+			header_remove( 'Access-Control-Allow-Origin' );
 		}
 
 		header( 'Access-Control-Allow-Methods: GET, POST, OPTIONS' );
 		header( 'Access-Control-Allow-Headers: Authorization, Content-Type' );
-		header( 'Access-Control-Allow-Credentials: true' );
+		header_remove( 'Access-Control-Allow-Credentials' );
 		header( 'Vary: Origin' );
 	}
 
@@ -471,7 +751,7 @@ final class Server {
 	 * The handlers return WP_Error, which the REST API renders as
 	 * {code, message, data}. OAuth clients expect {error, error_description}
 	 * (RFC 6749 §5.2 for the token endpoint, RFC 7591 §3.2.2 for
-	 * registration) and treat anything else as unreadable; Cursor, for
+	 * registration) and treat anything else as unreadable; Grok Build, for
 	 * example, reports "Invalid OAuth error response" instead of the reason.
 	 *
 	 * @param mixed           $response The dispatched response.
@@ -519,15 +799,18 @@ final class Server {
 					self::send_cors_headers();
 				}
 
-				// Prevent caching of token responses (RFC 6749 §5.1).
-				if ( '/' . self::REST_NAMESPACE . '/token' === $route || '/' . self::REST_NAMESPACE . '/revoke' === $route ) {
+				// Nothing these endpoints return may be cached: token responses
+				// (RFC 6749 §5.1), a registration's client_secret, errors.
+				if ( 0 === strpos( $route, '/' . self::REST_NAMESPACE . '/' ) ) {
 					header( 'Cache-Control: no-store' );
 					header( 'Pragma: no-cache' );
 				}
 
 				return $served;
 			},
-			10,
+			// After core's rest_send_cors_headers() (priority 10), whose
+			// headers send_cors_headers() replaces.
+			20,
 			4
 		);
 	}

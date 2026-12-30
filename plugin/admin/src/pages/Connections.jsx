@@ -34,9 +34,31 @@ function formatRelative(s) {
   return d.toLocaleDateString()
 }
 
-function ScopeBadges({ scope }) {
+// The line shown under a client's name: the site it belongs to. A client
+// identified by a metadata document is named by that document's URL; a
+// registered one only by where it sends the authorization code.
+function clientIdentity(client) {
+  const full = client.metadata_url ? client.client_id : client.redirect_uris?.[0]
+  if (!full) return null
+  let host = ''
+  try {
+    const url = new URL(full)
+    if (/^https?:$/.test(url.protocol)) host = url.hostname.replace(/^www\./, '')
+  } catch {
+    // Not a URL: shown as it is.
+  }
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(host)) host = 'An app on a computer'
+  return { full, short: host || full }
+}
+
+const ALL_SCOPES = ['mcp:tools', 'mcp:read', 'mcp:write']
+
+function Access({ scope }) {
   const scopes = (scope || '').split(' ').map(s => s.trim()).filter(Boolean)
   if (scopes.length === 0) return <span className="text-gray-400">None</span>
+  if (ALL_SCOPES.every(s => scopes.includes(s))) {
+    return <span className="text-gray-700" title={scopes.join(', ')}>Full access</span>
+  }
   return (
     <div className="flex flex-wrap gap-1">
       {scopes.map(s => (
@@ -101,19 +123,18 @@ export default function Connections() {
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex items-center gap-4">
+        <p className="flex-1 text-base text-gray-500">
+          Apps that signed in to this site with OAuth.
+        </p>
         <button
           onClick={load}
           disabled={loading}
-          className="flex items-center gap-2 px-4 py-2 text-base text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-50"
+          className="flex flex-shrink-0 items-center gap-2 px-4 py-2 text-base text-gray-600 hover:text-gray-800 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
-        <div className="ml-auto text-base text-gray-500">
-          {connections.length} connected agent{connections.length !== 1 ? 's' : ''}
-        </div>
       </div>
 
       {error && (
@@ -125,8 +146,8 @@ export default function Connections() {
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-gray-50 border-b border-gray-200">
-              {['Agent', 'Authorized by', 'Permissions', 'Connected since', 'Last active', ''].map(h => (
-                <th key={h} className="px-4 py-3 text-left text-sm font-semibold text-gray-500 uppercase tracking-wider last:text-right">
+              {['Agent', 'Authorized by', 'Access', 'Connected', 'Last active', ''].map(h => (
+                <th key={h} className="px-5 py-3 text-left text-sm font-semibold text-gray-500 uppercase tracking-wider whitespace-nowrap">
                   {h}
                 </th>
               ))}
@@ -145,49 +166,56 @@ export default function Connections() {
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center">
                   <Plug className="w-6 h-6 text-gray-300 mx-auto mb-2" />
-                  <p className="text-base text-gray-400">No agents are connected over OAuth.</p>
+                  <p className="text-base text-gray-400">No apps are connected yet.</p>
                 </td>
               </tr>
             )}
 
-            {connections.map(c => (
-              <tr key={c.client_id} className="hover:bg-gray-50 transition-colors align-top">
-                <td className="px-4 py-3">
-                  <div className="font-medium text-gray-900 text-base">{c.client_name || 'Unnamed app'}</div>
-                  {c.redirect_uris?.[0] && (
-                    <div
-                      className="text-sm text-gray-400 truncate max-w-xs mt-0.5"
-                      title={c.redirect_uris[0]}
-                    >
-                      {c.redirect_uris[0]}
+            {connections.map(c => {
+              const name = c.client_name || 'Unnamed app'
+              const identity = clientIdentity(c)
+              return (
+                <tr key={c.client_id} className="hover:bg-gray-50 transition-colors">
+                  <td className="px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-base font-semibold text-indigo-600" aria-hidden="true">
+                        {name.trim().charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-medium text-gray-900 text-base">{name}</div>
+                        {identity && (
+                          <div className="text-sm text-gray-400 truncate max-w-xs" title={identity.full}>
+                            {identity.short}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </td>
-                <td className="px-4 py-3 text-gray-700">
-                  {c.user_missing
-                    ? <span className="text-amber-600">User deleted</span>
-                    : (c.user_name || c.user_login || 'Unknown')}
-                </td>
-                <td className="px-4 py-3"><ScopeBadges scope={c.scope} /></td>
-                <td className="px-4 py-3 text-gray-500 whitespace-nowrap" title={formatTime(c.granted_at)}>
-                  {formatRelative(c.granted_at)}
-                </td>
-                <td className="px-4 py-3 text-gray-500 whitespace-nowrap" title={c.last_used_at ? formatTime(c.last_used_at) : ''}>
-                  {formatRelative(c.last_used_at)}
-                  {c.last_ip && <div className="text-sm text-gray-400">{c.last_ip}</div>}
-                </td>
-                <td className="px-4 py-3 text-right whitespace-nowrap">
-                  <button
-                    onClick={() => handleRevoke(c)}
-                    disabled={busy === c.client_id}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-red-600 hover:text-red-800 border border-red-200 rounded-lg bg-white hover:bg-red-50 transition-colors disabled:opacity-40"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Disconnect
-                  </button>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="px-5 py-4 text-gray-700">
+                    {c.user_missing
+                      ? <span className="text-amber-600">User deleted</span>
+                      : (c.user_name || c.user_login || 'Unknown')}
+                  </td>
+                  <td className="px-5 py-4"><Access scope={c.scope} /></td>
+                  <td className="px-5 py-4 text-gray-500 whitespace-nowrap" title={formatTime(c.granted_at)}>
+                    {formatRelative(c.granted_at)}
+                  </td>
+                  <td className="px-5 py-4 text-gray-500 whitespace-nowrap" title={[formatTime(c.last_used_at), c.last_ip && `IP address ${c.last_ip}`].filter(Boolean).join('\n')}>
+                    {formatRelative(c.last_used_at)}
+                  </td>
+                  <td className="px-5 py-4 text-right whitespace-nowrap">
+                    <button
+                      onClick={() => handleRevoke(c)}
+                      disabled={busy === c.client_id}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-red-600 hover:text-red-800 border border-red-200 rounded-lg bg-white hover:bg-red-50 transition-colors disabled:opacity-40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Disconnect
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

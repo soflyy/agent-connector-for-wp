@@ -79,19 +79,19 @@ final class ApplicationPasswords {
 		if ( 'transport' === $reason['type'] || 'unsupported' === $reason['type'] ) {
 			return __(
 				"Application passwords need HTTPS on this site. When WP_ENVIRONMENT_TYPE is not set, WordPress treats the site as production and only allows them over HTTPS. Enable HTTPS to generate one. If this is a local development site, you can instead set WP_ENVIRONMENT_TYPE to local in wp-config.php.",
-				'agent-connector-for-wp'
+				'agent-connector'
 			);
 		}
 
 		if ( ! empty( $reason['plugin'] ) ) {
 			return sprintf(
 				/* translators: %s: plugin name. */
-				__( 'Application passwords are disabled by the "%s" plugin.', 'agent-connector-for-wp' ),
+				__( 'Application passwords are disabled by the "%s" plugin.', 'agent-connector' ),
 				$reason['plugin']
 			);
 		}
 
-		return __( 'Application passwords are disabled on this site by a plugin or theme.', 'agent-connector-for-wp' );
+		return __( 'Application passwords are disabled on this site by a plugin or theme.', 'agent-connector' );
 	}
 
 	/**

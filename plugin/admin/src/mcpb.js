@@ -2,9 +2,10 @@
 //
 // An MCP Bundle (https://github.com/modelcontextprotocol/mcpb) is a zip with a
 // manifest.json that hosts (Claude Desktop first among them) install in one
-// click. Ours runs the same @automattic/mcp-wordpress-remote proxy as the
-// manual mcpServers config, through npx, so it needs Node.js on the machine
-// just like that config does.
+// click. A bundle can only start a local server, not point at a URL, so ours
+// carries a small script (mcpbBridge.js) that forwards to the site. Claude
+// Desktop runs it with its built-in Node.js; other hosts may need Node.js on
+// the machine.
 //
 // The connection details, application password included, are written straight
 // into the manifest so installing is a single click with nothing to configure.
@@ -20,11 +21,17 @@ const MANIFEST_VERSION = '0.3'
 // Shown as the extension's website in the host.
 export const WEBSITE = 'https://wpagentconnector.com/'
 
-export const PROXY_PACKAGE = '@automattic/mcp-wordpress-remote@latest'
+// Hosts keep the installed copy when a new file has the same version, so each
+// download gets a higher one: the time in seconds.
+export function bundleVersion(now = Date.now()) {
+  return `1.0.${Math.floor(now / 1000)}`
+}
 
-// MCPB requires server.entry_point to be a file in the bundle, but hosts start
-// the server from mcp_config (the npx command), so the file is a placeholder.
-const ENTRY_POINT_SOURCE = '// Placeholder: this bundle runs its server from mcp_config (npx).\n'
+// Basic auth value. Encoded as UTF-8 first: btoa() alone throws on usernames
+// outside Latin-1.
+export function basicAuth(username, password) {
+  return `Basic ${btoa(String.fromCharCode(...new TextEncoder().encode(`${username}:${password}`)))}`
+}
 
 // The file name offered for download: the server name, which is already a
 // filesystem-safe slug.
@@ -41,26 +48,23 @@ export function buildManifest({ serverName, serverUrl, siteName, username, passw
     manifest_version: MANIFEST_VERSION,
     name: serverName,
     display_name: `${label} (WordPress)`,
-    version: '1.0.0',
-    description: `Gives the agent access to the WordPress site ${host} through Agent Connector for WP.`,
+    version: bundleVersion(),
+    description: `Gives the agent access to the WordPress site ${host} through Agent Connector.`,
     author: { name: 'Soflyy', url: WEBSITE },
     homepage: WEBSITE,
     server: {
       type: 'node',
       entry_point: 'server/index.js',
-      // The same proxy and env as the manual mcpServers config.
       mcp_config: {
-        command: 'npx',
-        args: ['-y', PROXY_PACKAGE],
+        command: 'node',
+        args: ['${__dirname}/server/index.js'],
         // Fixed values rather than user_config: a manifest with user_config
         // makes the host show a Configure form before the server starts, and
         // Claude Desktop won't save one whose values are all pre-filled
         // defaults, so the install gets stuck there.
         env: {
-          WP_API_URL: serverUrl,
-          WP_API_USERNAME: username,
-          WP_API_PASSWORD: password,
-          OAUTH_ENABLED: 'false',
+          MCP_URL: serverUrl,
+          MCP_AUTHORIZATION: basicAuth(username, password),
         },
       },
     },
@@ -119,11 +123,12 @@ export async function buildIcon(siteIcon) {
 }
 
 // The bundle's text files by path. Separate from buildMcpb() so they can be
-// generated outside a browser (the icon needs a canvas).
-export function mcpbFiles(params) {
+// generated outside a browser (the icon needs a canvas). `bridgeSource` is the
+// text of mcpbBridge.js, which the caller imports (Vite's ?raw).
+export function mcpbFiles({ bridgeSource, ...params }) {
   return {
     'manifest.json': JSON.stringify(buildManifest(params), null, 2),
-    'server/index.js': ENTRY_POINT_SOURCE,
+    'server/index.js': bridgeSource,
   }
 }
 
