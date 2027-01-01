@@ -51,7 +51,9 @@ The goal: give agents effectively **SSH-equivalent** operational access through 
 
 - The [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) plugin (0.6.0 or
   newer), installed and active. It is declared as a plugin dependency, so
-  WordPress prompts you to install it when you activate this plugin.
+  WordPress prompts you to install it when you activate this plugin. The
+  GitHub release zip installs and activates it for you instead (see
+  [Updates](#updates)).
 
 ## Install
 
@@ -70,13 +72,14 @@ wp plugin activate agent-connector-for-wp
 
 WordPress enforces the dependency both ways: it will not activate this plugin
 while MCP Adapter is missing or inactive, and it will not let you deactivate
-MCP Adapter while this plugin is running.
+MCP Adapter while this plugin is running. The GitHub release zip has no
+`Requires Plugins` header, so neither applies to it.
 
 Dependencies (`vendor/`) are not committed to the repository — `composer install`
 fetches them (only this plugin's autoloader and its GitHub update checker; the
 adapter is no longer part of `vendor/`). If you download a packaged release
 `.zip` (built by CI, with `vendor/` already bundled), skip the `composer install`
-step and just activate.
+step and just activate: it installs MCP Adapter too.
 
 ## Updates
 
@@ -86,11 +89,11 @@ The plugin is built twice from the same version (`bin/build-plugin-zip.sh`):
   from GitHub Releases through a bundled update checker, so new versions appear
   on the normal Plugins screen and via auto-updates. Update checks are
   best-effort and never block WordPress: a slow or unreachable GitHub simply
-  means "no update offered" that cycle. Releases up to 1.33 bundled the MCP
-  Adapter library; when a site updates from one of those and has no MCP
-  Adapter plugin, the GitHub build installs it from wordpress.org and
-  activates it in the background (once per version, and not when
-  `DISALLOW_FILE_MODS` is set). Otherwise wp-admin shows a notice.
+  means "no update offered" that cycle. This build has no `Requires Plugins`
+  header: it installs MCP Adapter from wordpress.org and activates it itself,
+  on activation, and in the background (once per version) for sites that
+  updated from a release up to 1.33, which bundled the adapter. Not when
+  `DISALLOW_FILE_MODS` is set. If that fails, wp-admin shows a notice.
 - **wordpress.org build** — the same plugin without what wordpress.org doesn't
   allow: the update checker, the shell / process / WP-CLI / PHP-eval abilities
   (everything under `src/GitHub/`), the file abilities and the sandbox loader, and any code between `// @github-build-start` and `// @github-build-end`

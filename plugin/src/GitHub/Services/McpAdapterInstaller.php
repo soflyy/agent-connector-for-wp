@@ -1,6 +1,6 @@
 <?php
 /**
- * Installs the MCP Adapter plugin on sites that updated from a bundled release.
+ * Installs the MCP Adapter plugin for the GitHub build.
  *
  * @package AgentConnectorForWp
  */
@@ -15,19 +15,19 @@ use AgentConnectorForWp\Support\McpAdapterPlugin;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Releases up to 1.33 bundled the MCP Adapter library. Later ones depend on
- * the MCP Adapter plugin instead (`Requires Plugins: mcp-adapter`), but
- * WordPress only checks that header on activation, so a GitHub install that
- * updates in place is left with no MCP server.
+ * WordPress won't activate a plugin whose `Requires Plugins` dependency is
+ * missing, and never installs one itself. So the GitHub build ships without
+ * the header (bin/build-plugin-zip.sh strips it) and installs MCP Adapter from
+ * wordpress.org here (unless file changes are disallowed), then activates it:
  *
- * When the adapter is missing and Agent Connector is on, this schedules a one-off cron job that installs
- * MCP Adapter from wordpress.org (unless file changes are disallowed) and
- * activates it, network-wide when Agent Connector is. It tries once per
- * Agent Connector version; if that fails, Admin\McpAdapterNotice still tells
- * the operator what to do.
+ * - on activation;
+ * - from a one-off cron job, once per Agent Connector version, for sites that
+ *   updated in place from a release up to 1.33, which bundled the adapter.
  *
- * GitHub build only: wordpress.org installs are fresh, so the header covers
- * them, and wordpress.org plugins may not install other plugins on their own.
+ * If that fails, Admin\McpAdapterNotice tells the operator what to do.
+ *
+ * GitHub build only: wordpress.org plugins may not install other plugins on
+ * their own.
  */
 final class McpAdapterInstaller {
 
@@ -41,6 +41,11 @@ final class McpAdapterInstaller {
 	 * ran under, and its outcome.
 	 */
 	private const ATTEMPT_OPTION = 'agent_connector_for_wp_mcp_adapter_install';
+
+	/**
+	 * Result recorded while an attempt runs. Still there if it died.
+	 */
+	private const RESULT_STARTED = 'started';
 
 	/**
 	 * Hook the cron job, and schedule it when the adapter is missing. Call
@@ -58,24 +63,35 @@ final class McpAdapterInstaller {
 	}
 
 	/**
-	 * Install (if needed) and activate MCP Adapter.
+	 * Activation hook. Retries after a failed attempt, but not after one that
+	 * died: repeating a fatal here would make the plugin impossible to activate.
+	 *
+	 * @param bool $network_wide Whether Agent Connector is being network-activated.
+	 */
+	public static function on_activation( $network_wide = false ): void {
+		if ( ! McpAdapterPlugin::is_loaded() && self::RESULT_STARTED !== self::last_result() ) {
+			self::attempt( is_multisite() && (bool) $network_wide );
+		}
+	}
+
+	/**
+	 * Cron callback.
 	 */
 	public static function run(): void {
 		if ( ! self::is_due() ) {
 			return;
 		}
 
-		require_once ABSPATH . 'wp-admin/includes/file.php';
-		require_once ABSPATH . 'wp-admin/includes/misc.php';
 		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
-		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		self::attempt( is_multisite() && is_plugin_active_for_network( plugin_basename( AGENT_CONNECTOR_FOR_WP_FILE ) ) );
+	}
 
+	private static function attempt( bool $network_wide ): void {
 		// Record the attempt before making it, so a fatal partway through can't
 		// turn into a retry on every cron run.
-		self::record( 'started' );
+		self::record( self::RESULT_STARTED );
 
-		$result = self::install_and_activate();
+		$result = self::install_and_activate( $network_wide );
 		self::record( is_wp_error( $result ) ? $result->get_error_message() : 'activated' );
 	}
 
@@ -94,24 +110,36 @@ final class McpAdapterInstaller {
 	 * adapter that's loaded but too old is left to the notice.
 	 */
 	private static function is_due(): bool {
-		if ( McpAdapterPlugin::STATUS_MISSING !== McpAdapterPlugin::status() ) {
-			return false;
+		return ! McpAdapterPlugin::is_loaded() && null === self::last_result();
+	}
+
+	/**
+	 * Result of this version's attempt, or null when it hasn't made one.
+	 */
+	private static function last_result(): ?string {
+		$attempt = get_site_option( self::ATTEMPT_OPTION );
+		if ( ! is_array( $attempt ) || AGENT_CONNECTOR_FOR_WP_VERSION !== ( $attempt['version'] ?? null ) ) {
+			return null;
 		}
 
-		$attempt = get_site_option( self::ATTEMPT_OPTION );
-		return ! ( is_array( $attempt ) && AGENT_CONNECTOR_FOR_WP_VERSION === ( $attempt['version'] ?? null ) );
+		return (string) ( $attempt['result'] ?? '' );
 	}
 
 	/**
 	 * @return true|\WP_Error
 	 */
-	private static function install_and_activate() {
+	private static function install_and_activate( bool $network_wide ) {
 		$file = CompanionPlugins::mcp_adapter_file();
 
 		if ( null === $file ) {
 			if ( ! wp_is_file_mod_allowed( self::HOOK ) ) {
 				return new \WP_Error( 'file_mods_disallowed', 'File changes are disallowed on this site.' );
 			}
+
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+			require_once ABSPATH . 'wp-admin/includes/misc.php';
+			require_once ABSPATH . 'wp-admin/includes/plugin-install.php';
+			require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
 
 			$api = plugins_api(
 				'plugin_information',
@@ -153,8 +181,7 @@ final class McpAdapterInstaller {
 			}
 		}
 
-		$network = is_multisite() && is_plugin_active_for_network( plugin_basename( AGENT_CONNECTOR_FOR_WP_FILE ) );
-		$active  = activate_plugin( $file, '', $network );
+		$active = activate_plugin( $file, '', $network_wide );
 
 		return is_wp_error( $active ) ? $active : true;
 	}

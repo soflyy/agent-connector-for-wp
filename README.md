@@ -47,7 +47,8 @@ and [`.github/workflows/auto-release.yml`](.github/workflows/auto-release.yml):
 1. syncs the version into the plugin and `readme.txt`, then tags it;
 2. builds both zips with `bin/build-plugin-zip.sh`, each with `vendor/` bundled:
    - **GitHub build** (`agent-connector-for-wp.zip`): attached to the GitHub
-     Release, and updates itself from GitHub;
+     Release, updates itself from GitHub, and installs MCP Adapter when it is
+     activated (it ships without the `Requires Plugins` header);
    - **wordpress.org build** (`agent-connector.zip`): leaves out the
      self-updater and the GitHub-only abilities (shell, process, WP-CLI, PHP
      eval). It's uploaded as a workflow artifact;
