@@ -4,7 +4,8 @@
 #
 #   github — the GitHub Release asset: the full plugin, including the GitHub
 #            self-updater (github-updater.php + yahnis-elsts/plugin-update-checker)
-#            and the GitHub-only abilities under src/GitHub/.
+#            and the GitHub-only abilities under src/GitHub/. It drops the
+#            "Requires Plugins" header and installs MCP Adapter itself.
 #   org    — the wordpress.org build. The same plugin without what wordpress.org
 #            doesn't allow:
 #              - github-updater.php and the update-checker dependency;
@@ -95,6 +96,17 @@ if [ "$FLAVOR" = "org" ]; then
 		exit 1
 	fi
 else
+	# Drop the "Requires Plugins" header: this build installs MCP Adapter on
+	# activation. Fail if the header isn't exactly the one expected.
+	MAIN="agent-connector-for-wp.php"
+	HEADER='^ \* Requires Plugins:'
+	EXPECTED="$HEADER"'[[:space:]]+mcp-adapter[[:space:]]*$'
+	if ! [[ "$(grep -E "$HEADER" "$MAIN")" =~ $EXPECTED ]]; then
+		echo "Expected exactly one \"Requires Plugins: mcp-adapter\" header in $MAIN" >&2
+		exit 1
+	fi
+	sed -i -E "/$HEADER/d" "$MAIN"
+
 	composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress --quiet
 fi
 

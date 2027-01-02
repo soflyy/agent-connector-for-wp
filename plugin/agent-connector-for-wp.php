@@ -137,6 +137,11 @@ require_once AGENT_CONNECTOR_FOR_WP_DIR . 'src/api.php';
  */
 register_activation_hook( __FILE__, array( Support\Config::class, 'activate' ) );
 
+// @github-build-start
+// GitHub build: also install MCP Adapter. See GitHub\Services\McpAdapterInstaller.
+register_activation_hook( __FILE__, array( GitHub\Services\McpAdapterInstaller::class, 'on_activation' ) );
+// @github-build-end
+
 /**
  * Boot the plugin once WordPress is loaded.
  *
